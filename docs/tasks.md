@@ -1,4 +1,4 @@
-当前任务：PW-00；状态：IN_PROGRESS（本地初始化，待复核与远端授权）；下一步：完成实际验证、提交身份核对和发布审批。PW-01 为 BLOCKED（盘点准备已建立，源码与许可未核验）。
+当前任务：PW-00；状态：IN_PROGRESS（本地初始化与提交已完成，待独立评审和远端授权）；实际执行者：丙；下一步：复核修订、获授权后推送并检查 Actions。PW-01 为 BLOCKED（盘点准备已建立，源码与许可未核验）。
 
 # 任务表
 
@@ -6,7 +6,7 @@
 
 | 编号 | 标题与范围 | GitHub Issue | 负责人 / 评审人 | 依赖 | 状态 | 最低验收 / 证据 |
 | --- | --- | --- | --- | --- | --- | --- |
-| PW-00 | 协作入口、模板、基础检查 | 待授权创建 | 甲 / 乙 | 无 | IN_PROGRESS | 新检出可检查，缺文件负例失败；[本地验证](bootstrap-validation.md)，远端 CI NOT_RUN |
+| PW-00 | 协作入口、模板、基础检查 | 待授权创建 | 丙（本轮额外承担） / 乙 | 无 | IN_PROGRESS | 本地提交 e93ad96；真实提交干净克隆通过，15 个隔离断言通过；[本地验证](bootstrap-validation.md)，远端 CI NOT_RUN |
 | PW-01 | 代码、许可、构建依赖与协议清单 | 总任务待授权；乙分工 [#2](https://github.com/MilkyChocolate/PlugWorldIM/issues/2) | 甲 / 全员 | PW-00 | BLOCKED | 逐项可追溯、缺项有负责人、独立性验证；[盘点准备](inventory.md) |
 | PW-02 | 数据迁移、PostgreSQL、NATS 与部署 | 待授权创建 | 丙 / 丁 | PW-01 | TODO | 空库、重入、带数据升级、约束测试；NOT_RUN |
 | PW-03 | Java 装配、Gateway、CoreAuth 与鉴权 Mapper | [#1](https://github.com/MilkyChocolate/PlugWorldIM/issues/1)，子任务 #3–#8 | 乙 / 丙（规范；已有 Issue 自查约定待协调） | PW-01、PW-02 | BLOCKED | 登录、刷新、替换、退出、只读角色与 XML 实测；NOT_RUN |
@@ -19,6 +19,8 @@
 | PW-10 | 英文报告、20 分钟全员英文展示、ZIP | 待授权创建 | 全员 / 甲汇总 | PW-09 | TODO | 五阶段证据、贡献差异、ZIP 解压复现；NOT_RUN |
 
 状态：TODO、IN_PROGRESS、IN_REVIEW、BLOCKED、DONE。依赖未满足不启动业务实现。
+
+负责人已确认本人为丙，PW-00 因其创建仓库而由丙实际承担，覆盖初始表中此任务的甲执行安排；其余任务及目录职责保持既定分工。逐条完成度见 [初始化复核](bootstrap-audit.md)。
 
 ## 已有乙任务索引（只引用）
 
