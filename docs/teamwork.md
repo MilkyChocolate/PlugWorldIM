@@ -2,16 +2,16 @@
 
 | 代号 | 职责 | 已知账号 / 确认依据 | 第一项工作与通过条件 | 可协助复核者（非合并门槛） |
 | --- | --- | --- | --- | --- |
-| 甲 | 桌面、SDK、CI、集成 | 待确认 | PW-01 核对桌面/SDK 输入、许可、锁文件、资源与外部依赖，提交真实盘点；接手后续日常 CI 维护 | 乙 |
+| 甲 | 桌面、SDK、CI、集成 | nilesthump，本人已确认账号与本轮 Git 署名 | [PW-01 #9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) 汇总各人结果，核对桌面/SDK 输入、许可、锁文件、资源与外部依赖 | 乙（常规），PW-01 的 SDK 盘点请丁复核 |
 | 乙 | Java 入口、接入、鉴权 | Anran-code，已有 #1/#2 自认领 | 保留 #2，核对 Java 依赖、双角色装配、鉴权协议与 Mapper 输入，缺项写明 | 丙 |
 | 丙 | 数据、好友、群、部署；额外承担本轮初始化 | MilkyChocolate；负责人明确本人为丙，连接账号与仓库所有者一致 | 完成本轮 PW-00 自查与交接；PW-01 核对迁移/回退、约束、容器与 HTTP 清单，提交可用项及缺项 | 丁（丙业务任务）；乙（本轮 PW-00） |
-| 丁 | 消息、同步、Outbox | 待确认 | PW-01 核对发送、ACK、回执、同步正反例，提交可用项及缺项 | 甲 |
+| 丁 | 消息、同步、Outbox | crimelody，[#11](https://github.com/MilkyChocolate/PlugWorldIM/issues/11) 自认领 | PW-01 核对发送、ACK、回执、同步正反例，提交可用项及缺项 | 甲 |
 
 PW-01 中各人准备清单不代表已开展实现。材料到位后全员复核，再按依赖推进开发。
 
 本轮初始化由丙因创建仓库而额外承担，不将其登记为甲；这只调整 PW-00 的执行者，不转移其他任务或共享目录的日常维护责任。Git 提交署名 Julia 已由本人确认，可与 GitHub 登录名不同。
 
-## 流程与待协调决策
+## 协作流程
 
 从最新 origin/main 建个人短期功能分支；认领 Issue 后只修改声明的范围。先协商跨模块契约，共享入口由目录负责人接线。提交 PR 前在干净的个人功能分支上 fetch/rebase 最新 origin/main，解决冲突后复测并推送功能分支。先开 Draft PR，提供预期、实测、命令、错误路径与回退。作者用自己的 GPT 辅助审核，在描述或评论记录审核摘要、人工取舍、修复及最终提交实测；CI 成功、分支包含最新 main、讨论解决后可自行合并，不要求其他成员批准。用合并提交整合，并在 main 复测。main 更新后重复 rebase/复测，补充最终版本自查；不直接推送 main，不改写共享分支。已发布个人分支的受控改写边界见 [工作约定](../AGENTS.md)。
 
@@ -24,8 +24,10 @@ PW-01 中各人准备清单不代表已开展实现。材料到位后全员复�
 | 2026-12-12 / 初始化准备 | 丙（MilkyChocolate） / 乙（尚未评审） | 保留 8 个现有 Issues；仅本地初始化与来源入口配置 | [任务索引](tasks.md) | 未创建 | e93ad963e910b35f22cb0c3099ef04c927b9c657；无合并提交 | [验证记录](bootstrap-validation.md) | 本地检查通过，待独立评审与远端授权 |
 | 2026-12-12 / 初始化复核 | 丙 / 乙（尚未评审） | 明确本人为丙、额外承担 PW-00；修复过期状态与 AI4SE 提交引用 | [逐条复核](bootstrap-audit.md) | 未创建 | 基于 e93ad96 追加修订，不改写历史 | [验证记录](bootstrap-validation.md) | 远端操作仍未授权 |
 | 2026-12-12 / PR 流程与 main 保护 | 丙 / 作者自查（GPT 辅助） | 负责人确认作者自查后自行合并，取消他人批准门槛；删除保护方案文档 | 不改已有任务 | 本分支尚未推送 | 基于 503bf6c 追加修订 | [保护实际回读](bootstrap-validation.md) | main 保护已启用，必需批准 0，PR/CI/同步/管理员约束保留 |
+| 2026-12-12 / PW-01 初检 | 甲（nilesthump） / 丁核对 SDK | 甲核对桌面、锁文件、资源和接口，丁[记录对接问题](ding-sdk-review.md) | [#9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) | [#10](https://github.com/MilkyChocolate/PlugWorldIM/pull/10) | 初稿 `b662f8c` | [原检查](https://github.com/MilkyChocolate/PlugWorldIM/actions/runs/48965040520) | 初稿获丁批准，后续修改另行自查 |
+| 2026-12-13 / PW-01 汇总 | 甲 / GPT 辅助作者自查 | 汇入乙、丙、丁的首轮证据，答复[客户端接口](desktop-inventory.md) | [#9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) | [#10](https://github.com/MilkyChocolate/PlugWorldIM/pull/10) | MilkyChocolate/PlugWorldIM 的 `docs/pw-01-desktop-sdk-inventory`，基线 `a786172`，最终提交见 PR | [174 项复测及缺项](inventory.md) | 起始工作区干净。只改[声明的六份文档](tasks.md)，待许可与独立构建验证 |
 
-前两条为当时状态；较早的独立批准门槛已被本次明确决定覆盖，不再作为等待项。
+初始化记录为当时状态。[#28](https://github.com/MilkyChocolate/PlugWorldIM/pull/28) 已合入流程修订，较早的独立批准门槛已被更新。
 
 ## 每次交接必须包含
 

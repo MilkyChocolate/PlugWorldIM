@@ -1,28 +1,26 @@
-当前任务：PW-00；状态：IN_PROGRESS（初始化已发布，主分支保护已启用并核验）；实际执行者：丙；下一步：完成本分支作者自查，获准推送后经 PR 合入流程修订。PW-01 为 BLOCKED（盘点准备已建立，源码与许可未核验）。
-
 # 任务表
 
-编号为稳定工作编号，GitHub 号单独映射。2026-12-12 已查询 open/closed 范围，共 8 个 open Issues，无 closed 结果；全部由 Anran-code 创建，原内容与指派不变。#2 为乙的盘点分工，不充当 PW-01 全员总任务。其余待建项只有负责人授权后再查重创建。
+2026-12-13 · 甲（nilesthump）继续处理 [PW-01 #9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9)，已汇总[各模块交付与缺项](inventory.md)，并答复[桌面与 SDK 接口](desktop-inventory.md)。下表按 main `a786172` 和同日 GitHub 记录整理。分支测试仅归对应候选，任务是否可实施以实际输入为准。
 
-| 编号 | 标题与范围 | GitHub Issue | 负责人 / 可协助复核者（非合并门槛） | 依赖 | 状态 | 最低验收 / 证据 |
+| 编号 | 标题与范围 | GitHub Issue | 负责人 / 可协助复核者 | 依赖 | 状态 | 最低验收 / 证据 |
 | --- | --- | --- | --- | --- | --- | --- |
-| PW-00 | 协作入口、模板、基础检查 | 待授权创建 | 丙（本轮额外承担） / 乙（可选） | 无 | IN_PROGRESS | 初始化与远端 CI 已通过，main 保护已核验（批准 0）；[实际验证](bootstrap-validation.md)；本分支修订待 PR 合入 |
-| PW-01 | 代码、许可、构建依赖与协议清单 | 总任务待授权；乙分工 [#2](https://github.com/MilkyChocolate/PlugWorldIM/issues/2) | 甲 / 全员 | PW-00 | BLOCKED | 逐项可追溯、缺项有负责人、独立性验证；[盘点准备](inventory.md) |
-| PW-02 | 数据迁移、PostgreSQL、NATS 与部署 | 待授权创建 | 丙 / 丁 | PW-01 | TODO | 空库、重入、带数据升级、约束测试；NOT_RUN |
-| PW-03 | Java 装配、Gateway、CoreAuth 与鉴权 Mapper | [#1](https://github.com/MilkyChocolate/PlugWorldIM/issues/1)，子任务 #3–#8 | 乙 / 丙 | PW-01、PW-02 | BLOCKED | 登录、刷新、替换、退出、只读角色与 XML 实测；NOT_RUN |
-| PW-04 | Windows 工作区、SDK 与安装包 | 待授权创建 | 甲 / 乙 | PW-01 | TODO | 构建、离线、账号隔离、原生能力及安装；NOT_RUN |
-| PW-05 | 好友、私聊、群与 HTTP 文档 | 待授权创建 | 丙 / 丁 | PW-02、PW-03 | TODO | 并发加好友、唯一私聊、群回执与权限；NOT_RUN |
-| PW-06 | 消息、Outbox 与 WSS 文档 | 待授权创建 | 丁 / 甲 | PW-02、PW-03 | TODO | ACK 时机、重试、冲突、回滚、发布恢复；NOT_RUN |
-| PW-07 | 用户状态与会话增量同步 | 待授权创建 | 丁 / 甲 | PW-05、PW-06 | TODO | 缺口、连续分页、断线、非成员拒绝；NOT_RUN |
-| PW-08 | ACK 丢失联调，客户端/服务端各一子任务 | 待授权创建 | 甲、丁 / 乙、丙 | PW-04、PW-05、PW-06 | TODO | 同请求关联界面、服务、SQL 证据；NOT_RUN |
-| PW-09 | Windows 安装版联合验收 | 待授权创建 | 甲 / 全员 | PW-07、PW-08 | TODO | 同提交六项验收、Swagger UI 可用；NOT_RUN |
-| PW-10 | 英文报告、20 分钟全员英文展示、ZIP | 待授权创建 | 全员 / 甲汇总 | PW-09 | TODO | 五阶段证据、贡献差异、ZIP 解压复现；NOT_RUN |
+| PW-00 | 协作入口、模板、基础检查 | [流程 PR #28](https://github.com/MilkyChocolate/PlugWorldIM/pull/28) | 丙（本轮额外承担） / 乙 | 无 | IN_PROGRESS | 初始化已发布，保护与流程修订已合入 `4cb8b5d`。[验证记录](bootstrap-validation.md)，结项由丙确认 |
+| PW-01 | 代码、许可、构建依赖与协议清单 | [总任务 #9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9)、[乙 #2](https://github.com/MilkyChocolate/PlugWorldIM/issues/2)、[丙 #16](https://github.com/MilkyChocolate/PlugWorldIM/issues/16)、[丁 #11](https://github.com/MilkyChocolate/PlugWorldIM/issues/11) | 甲 / 全员 | PW-00 | BLOCKED | [PR #10](https://github.com/MilkyChocolate/PlugWorldIM/pull/10) 汇总首轮材料。逐项许可、全员确认及独立构建部署未完成 |
+| PW-02 | 数据迁移、PostgreSQL、NATS 与部署 | [#17](https://github.com/MilkyChocolate/PlugWorldIM/issues/17)，#19–#22 | 丙 / 丁 | PW-01 | IN_PROGRESS | [#31](https://github.com/MilkyChocolate/PlugWorldIM/pull/31) 仅迁移执行器。正式业务库、权限与六服务待验 |
+| PW-03 | Java 装配、Gateway、CoreAuth 与鉴权 Mapper | [#1](https://github.com/MilkyChocolate/PlugWorldIM/issues/1)，#3–#8 | 乙 / 丙 | PW-01、PW-02 | IN_PROGRESS | [#29](https://github.com/MilkyChocolate/PlugWorldIM/pull/29) 鉴权与角色装配草稿，生产撤销、正式库和容器待验 |
+| PW-04 | Windows 工作区、SDK 与安装包 | 待授权创建 | 甲 / 乙 | PW-01 | BLOCKED | 许可和工程输入未齐。构建、离线、账号隔离、原生能力及安装 NOT_RUN |
+| PW-05 | 好友、私聊、群与 HTTP 文档 | [#18](https://github.com/MilkyChocolate/PlugWorldIM/issues/18)，#23–#26 | 丙 / 丁 | PW-02、PW-03 | BLOCKED | 并发加好友、唯一私聊、群回执与权限 NOT_RUN |
+| PW-06 | 消息、Outbox 与 WSS 文档 | [#12](https://github.com/MilkyChocolate/PlugWorldIM/issues/12)、[#13](https://github.com/MilkyChocolate/PlugWorldIM/issues/13) | 丁 / 甲 | PW-02、PW-03 | IN_PROGRESS | [#32](https://github.com/MilkyChocolate/PlugWorldIM/pull/32) 合入请求校验及撤销接口，真实写入、ACK 与重投待联调 |
+| PW-07 | 用户状态与会话增量同步 | [#14](https://github.com/MilkyChocolate/PlugWorldIM/issues/14) | 丁 / 甲 | PW-05、PW-06 | BLOCKED | 输入与游标组件已合入。权限、连续分页、断线与重连待验 |
+| PW-08 | ACK 丢失联调 | [丁 #15](https://github.com/MilkyChocolate/PlugWorldIM/issues/15)，甲客户端待授权创建 | 甲、丁 / 乙、丙 | PW-04、PW-05、PW-06 | BLOCKED | 同一请求在界面、服务、SQL 的关联证据 NOT_RUN |
+| PW-09 | Windows 安装版联合验收 | 待授权创建 | 甲 / 全员 | PW-07、PW-08 | TODO | 同提交六项验收、Swagger UI 可用，NOT_RUN |
+| PW-10 | 英文报告、20 分钟全员英文展示、ZIP | 待授权创建 | 全员 / 甲汇总 | PW-09 | TODO | 五阶段证据、贡献差异、ZIP 解压复现，NOT_RUN |
 
-状态：TODO、IN_PROGRESS、IN_REVIEW、BLOCKED、DONE。依赖未满足不启动业务实现。
+任务状态包括 TODO、IN_PROGRESS、IN_REVIEW、BLOCKED 和 DONE。依赖未满足不启动业务实现。可协助复核者不构成合并门槛，跨模块契约仍需相关负责人确认。
 
-负责人最新确认所有 PR 可由作者用自己的 GPT 辅助审核、记录自查后自行合并，不要求其他成员批准；表中复核者为可协助人员。跨模块契约仍需对齐，CI 与真实测试要求保留。
+本次 #9 仅修改 README.md、docs/tasks.md、docs/teamwork.md、docs/inventory.md、docs/desktop-inventory.md 和 docs/ai4se/README.md。保留各人已有 Issue，新增 Issue 仍须查重并获得授权。盘点答复不启动客户端开发。
 
-负责人已确认本人为丙，PW-00 因其创建仓库而由丙实际承担，覆盖初始表中此任务的甲执行安排；其余任务及目录职责保持既定分工。逐条完成度见 [初始化复核](bootstrap-audit.md)。
+[协作流程](teamwork.md)和[工作约定](../AGENTS.md)规定了作者自查、分支同步和 PR 合并条件。PW-00 由丙额外承担，其余分工不变。[初始化复核](bootstrap-audit.md)保留早期快照。
 
 ## 已有乙任务索引（只引用）
 
@@ -35,4 +33,4 @@
 - [#7 PW-03-E 刷新/替换/退出/撤销](https://github.com/MilkyChocolate/PlugWorldIM/issues/7)
 - [#8 PW-03-F XML/容器/集成](https://github.com/MilkyChocolate/PlugWorldIM/issues/8)
 
-PW-08 后续需拆为甲的客户端重试和丁的服务端幂等两个子任务，互引证据。PW-01 全员确认并验证后才可标记 course-base；六项验收与交付复核后才可标记 course-v1.0，本轮均不创建。
+PW-08 将甲的客户端重试证据与丁的服务端幂等证据关联。PW-01 全员确认并验证后才可标记 course-base；六项验收与交付复核后才可标记 course-v1.0，本轮均不创建。
