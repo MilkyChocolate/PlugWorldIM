@@ -23,6 +23,18 @@ Java 根包采用项目约定的 `io.github.milkychocolate.plugworldim`，实际
 - 分支：`feat/ding-messages-sync`，基于本地 main 的 `0ddf8d4` 创建；未推送，未声称已与最新远端同步。
 - 已完成消息、Outbox 与同步职责清单，见 [实际盘点](ding-inventory.md)。
 - 初始化验证：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-bootstrap.ps1` 通过（退出码 0）；`git diff --check` 通过。
-- 产品验证：NOT_RUN；尚未加入 Java 产品代码。
+- 完整产品验证：NOT_RUN；已加入与外部模块无关的 SyncInput，尚未接入 HTTP 服务。
 - 当前阻塞：乙和丙的基础模块未到位。下一步为对齐乙、丙接口，再执行上表第 2 项。
 - 独立评审、远端 CI 和联合验收：NOT_RUN；此记录不关闭任何团队总任务。
+
+## 独立输入组件检查
+
+依赖阻塞期间，先完成第 5 项中的纯 JDK 数值规范化部分，不代表提前完成 PW-07。文件位于标准 Maven 源码目录；未创建或修改乙负责的 pom.xml。
+
+运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-sync-input.ps1`。已在 JDK 25 上以 `javac --release 21` 编译，21 项检查通过，退出码 0；Java 21 实际运行环境验证 NOT_RUN。
+
+覆盖整数与指数、数值上界、非整数和负数、字符串原样保留、UTF-8、空白压缩、非法数值、缓冲区上界及 I/O 错误传播。它不是完整 JSON 验证器：后续 Sync 必须使用 JSON 解析器拒绝非法结构及尾随内容，并验证字段。
+
+为独立于尚未提供的共享异常类型，组件以专用 `SyncInput.InvalidSyncInput` 表示输入校验失败；乙的 HTTP 接线须仅将该类型映射到 400 / VALIDATION_FAILED。I/O 失败和未知异常不能伪装成正常结果。组件只限制规范化后的缓冲区，不限制总输入字节数；服务入口须明确请求体限制。
+
+回退本次组件提交即可移除独立组件、测试与脚本；无数据库或部署变更。消息事务、Outbox 发布和同步路由尚未实现。
