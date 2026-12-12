@@ -19,7 +19,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-bootstrap.ps1
 
 脚本检查协作文件、唯一任务/验收编号、相对链接及 Git 索引中的禁止路径。退出码 0 表示初始化结构检查通过，不代表产品功能通过。隔离副本负例与干净检出结果见 [验证记录](docs/bootstrap-validation.md)。
 
-CI 预定使用 PowerShell 7 运行同一脚本；远端尚未推送，Actions 未运行。
+CI 使用 PowerShell 7 运行同一脚本；远端 main 的 [Bootstrap 作业](https://github.com/MilkyChocolate/PlugWorldIM/actions/runs/48962822249/job/150595722780)已实际通过。后续变更仍需在最终候选提交重新检查。
 
 ## 后续产品环境（尚未验证）
 
@@ -29,4 +29,4 @@ Windows 10/11 x64、WebView2、MSVC/Windows SDK、Node.js 22、Rust MSVC；Java 
 
 ## 当前限制
 
-PW-00 本地准备完成后仍需评审、远端授权及 Actions 实跑；PW-01 只有来源入口与盘点准备，源码获取、许可和公开分发条件尚未核验。六项产品验收均未运行，不提前创建课程标签。
+PW-00 初始化已发布，main 保护已启用并回读验证；本分支的流程文档修订待 PR 合入。PR 可由作者使用自己的 GPT 辅助审核并记录自查后自行合并，必需批准人数为 0，仍需通过 CI 并与最新 main 同步。PW-01 只有来源入口与盘点准备，源码获取、许可和公开分发条件尚未核验。六项产品验收均未运行，不提前创建课程标签。
