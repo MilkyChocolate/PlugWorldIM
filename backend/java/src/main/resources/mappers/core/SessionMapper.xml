@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.github.milkychocolate.plugworldim.core.persistence.SessionMapper">
+  <resultMap id="slot" type="io.github.milkychocolate.plugworldim.core.persistence.SessionMapper$Slot">
+    <constructor>
+      <idArg column="user_id" javaType="java.util.UUID"/><arg column="client_type" javaType="java.lang.String"/>
+      <arg column="session_id" javaType="java.util.UUID"/><arg column="session_epoch" javaType="_long"/>
+      <arg column="refresh_token_hash" javaType="java.lang.String"/><arg column="status" javaType="java.lang.String"/>
+      <arg column="device_id" javaType="java.lang.String"/><arg column="expires_at" javaType="java.time.Instant"/>
+    </constructor>
+  </resultMap>
+  <sql id="columns">user_id,client_type,session_id,session_epoch,refresh_token_hash,status,device_id,expires_at</sql>
+  <select id="findSlot" resultMap="slot" useCache="false">
+    SELECT <include refid="columns"/> FROM sessions WHERE user_id=#{userId} AND client_type=#{clientType}
+  </select>
+  <select id="lockSlot" resultMap="slot" useCache="false" flushCache="true">
+    SELECT <include refid="columns"/> FROM sessions WHERE user_id=#{userId} AND client_type=#{clientType} FOR UPDATE
+  </select>
+  <select id="lockRefresh" resultMap="slot" useCache="false" flushCache="true">
+    SELECT <include refid="columns"/> FROM sessions WHERE refresh_token_hash=#{hash} FOR UPDATE
+  </select>
+  <insert id="replace">
+    INSERT INTO sessions(user_id,client_type,session_id,session_epoch,refresh_token_hash,status,device_id,expires_at)
+    VALUES(#{userId},#{clientType},#{sessionId},#{sessionEpoch},#{refreshTokenHash},'ACTIVE',#{deviceId},#{expiresAt})
+    ON CONFLICT(user_id,client_type) DO UPDATE SET session_id=EXCLUDED.session_id,
+      session_epoch=EXCLUDED.session_epoch,refresh_token_hash=EXCLUDED.refresh_token_hash,status='ACTIVE',
+      device_id=EXCLUDED.device_id,expires_at=EXCLUDED.expires_at,updated_at=now()
+  </insert>
+  <update id="rotate">
+    UPDATE sessions SET refresh_token_hash=#{hash},expires_at=#{expiresAt},updated_at=now()
+    WHERE user_id=#{userId} AND client_type=#{clientType}
+  </update>
+  <update id="revoke">
+    UPDATE sessions SET status='REVOKED',refresh_token_hash=NULL,updated_at=now()
+    WHERE user_id=#{userId} AND client_type=#{clientType}
+  </update>
+</mapper>
