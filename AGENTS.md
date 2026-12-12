@@ -4,7 +4,7 @@
 
 先检查 Git 根目录、origin、分支、工作区差异与远端状态；阅读本文件、[任务表](docs/tasks.md)、[范围](docs/scope.md)、[协作记录](docs/teamwork.md)。一次只推进一个已认领任务，写入范围在任务与 PR 中明确；保留他人未提交文件、提交与 Issues，不自动暂存他人内容。
 
-当前仅执行 PW-00 和 PW-01 的盘点准备。首次远端推送、创建 Issue、修改保护规则须先展示实际检查结果及具体操作，等待负责人明确授权。不强推、不重写历史、不代署名、不提前创建 course-base 或 course-v1.0。
+当前仅执行 PW-00 和 PW-01 的盘点准备。首次远端推送、创建 Issue、修改保护规则须先展示实际检查结果及具体操作，等待负责人明确授权。禁止强推 main 或共享分支、改写已合并历史、代署名或提前创建 course-base/course-v1.0；个人功能分支的 rebase 边界见下文。
 
 负责人已确认本人为丙（MilkyChocolate），因创建仓库而额外承担本轮 PW-00 初始化；本次执行责任为丙，评审仍为乙。仓库创建者不等于甲，不据此转移桌面、SDK、CI 的后续日常维护职责。除 PW-00 的这项明确调整外，既定甲乙丙丁分工不变。
 
@@ -30,6 +30,16 @@ PWIM_INPUT_DIR=./PlugWorldIM-MIGRATION-SUPPLEMENT.md
 | 丁 | Messages、Sync、SyncInput、SessionOutbox、对应 Mapper/XML、WSS 文档 | 甲 |
 
 共享文件同一时间只有一名编辑者。跨边界改动先与负责人对齐；不以初始化名义代替乙、丙、丁实现业务。账号未确认不指派真实用户。
+
+## 分支、rebase 与 PR
+
+每项工作从最新 origin/main 创建自己的短期功能分支，所有代码和文档修改均在功能分支提交。main 用作集成分支，禁止直接推送、强推或删除，管理员日常操作同样遵守。保护规则的实际启用状态以 [主分支保护记录](docs/main-branch-protection.md) 和 GitHub 回读为准，不能把此约定当作远端已启用。
+
+提交 PR 前先确保工作区干净，git fetch origin，然后在自己的功能分支执行 git rebase origin/main。处理冲突后重新检查最终差异并运行本任务相关测试，再推送功能分支、向 main 提交 PR。不得在 main 上执行这段 rebase，不得 rebase 他人或多人共用分支。若需中止冲突处理，使用 git rebase --abort。
+
+已发布个人分支的 rebase 会改变提交 ID；仅在确认无人基于其开发、且该分支获准改写后，使用 git push --force-with-lease origin <个人功能分支>，禁止 --force。它不适用于 main 或共享分支；不得为通过检查覆盖他人新增提交。
+
+PR 至少一名非作者批准，verify-bootstrap 及后续适用检查成功，所有评审讨论解决后才能合并。若 main 又前进，作者再次 fetch/rebase、复测并更新同一 PR；最终版本需重新获得批准。按既定方案用 GitHub 合并提交整合，rebase 是功能分支在 PR 前同步 main 的步骤。合入后复测 main，个人本地 main 仅快进更新（git pull --ff-only）。
 
 ## 契约、错误与验证
 
