@@ -40,3 +40,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-bootstrap.ps1
 负例不修改真实验收项。远端发布待负责人授权，发布前重新查询远端与全部 Issues。
 
 复核时再次成功查询远端，无分支/标签；Issue 搜索仍为 #1–#8 共 8 项，全部 open，仅只读查询。真实提交干净克隆最初受沙箱所有者信任检查阻止，随后仅向 clone 的 upload-pack 子进程传递本项目 .git 目录的临时信任参数，克隆及验证成功，未更改全局 Git 配置。
+
+## 后续状态更新：主分支保护
+
+2026-12-12：远端 main 已存在于 0ddf8d4a02c6098aba7b1a8439bf95ad38237802，实际 [Bootstrap 作业](https://github.com/MilkyChocolate/PlugWorldIM/actions/runs/48962822249/job/150595722780)已成功；以上“远端无引用/Actions 未运行”为此前快照。
+
+负责人明确采用作者使用自己的 GPT 辅助审核、记录自查后自行合并，覆盖原先独立批准要求。GitHub 作者不能正式批准自己的 PR，因此设置 required_approving_review_count=0，仍要求通过 PR。
+
+22:24（Asia/Singapore）通过操作者已有认证设置并 GET 回读验证 main 保护：protected=true、必需批准 0、require_last_push_approval=false、require_code_owner_reviews=false、GitHub Actions App 15368 的 verify-bootstrap 必需且 strict=true、enforce_admins=true、allow_force_pushes=false、allow_deletions=false、required_conversation_resolution=true、lock_branch=false。写入前确认无已有传统保护或 rulesets；认证仅在内存处理，未显示或保存凭据。未用真实直接推送或强推做破坏性验证。
+
+保护方案说明文档按负责人要求删除，配置保留在 .github/main-branch-protection.json。AGENTS、协作流程及 PR 模板同步为作者自查自合并。本次只写入分支保护，没有推送本地功能分支、创建/修改 Issues 或改动组员 PR。
