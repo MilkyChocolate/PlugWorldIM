@@ -1,0 +1,72 @@
+package io.github.milkychocolate.plugworldim;
+
+import io.github.milkychocolate.plugworldim.auth.AuthService;
+import io.github.milkychocolate.plugworldim.auth.ApiFailure;
+import io.github.milkychocolate.plugworldim.auth.RevocationWriter;
+import io.github.milkychocolate.plugworldim.config.Config;
+import io.github.milkychocolate.plugworldim.core.im.OutboxConfiguration;
+import io.github.milkychocolate.plugworldim.core.im.TransactionalSessionOutbox;
+import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
+import static org.assertj.core.api.Assertions.*;
+
+/** Real AuthService with the production writer explicitly imported; no fake event adapter. */
+class OutboxAuthPostgresTest {
+    @TempDir static Path directory;
+    static EmbeddedPostgres pg;
+    static ConfigurableApplicationContext context;
+    static JdbcTemplate db;
+    static AuthService auth;
+    @BeforeAll static void start() throws Exception {
+        pg = EmbeddedPostgres.builder().setPort(0).start();
+        try {
+            var file = ConfigTest.write(directory,Map.of("postgresPort",pg.getPort(),"postgresUser","postgres","postgresDatabase","postgres"));
+            var app = Main.application(ServiceRole.CORE,Config.read(file.toString()),0);
+            app.addPrimarySources(List.of(OutboxConfiguration.class));
+            context = app.run(); auth = context.getBean(AuthService.class);
+            db = new JdbcTemplate(context.getBean(DataSource.class));
+            db.execute("CREATE TABLE users(user_id uuid PRIMARY KEY,username text UNIQUE NOT NULL,display_name text NOT NULL,password_hash text NOT NULL)");
+            db.execute("CREATE TABLE sessions(user_id uuid REFERENCES users,client_type text,session_id uuid UNIQUE NOT NULL,session_epoch bigint NOT NULL CHECK(session_epoch>0),refresh_token_hash text UNIQUE,status text NOT NULL,device_id text NOT NULL,expires_at timestamptz NOT NULL,updated_at timestamptz DEFAULT now(),PRIMARY KEY(user_id,client_type))");
+            db.execute("CREATE TABLE outbox_events(event_id uuid PRIMARY KEY,aggregate_type text NOT NULL,aggregate_id uuid NOT NULL,event_type text NOT NULL,payload jsonb NOT NULL)");
+            db.execute("CREATE TABLE user_sync_events(user_id uuid REFERENCES users,event_type text NOT NULL,payload jsonb NOT NULL,cursor_id bigserial)");
+        } catch (Exception failure) { if(context!=null)context.close();pg.close();throw failure; }
+    }
+    @AfterAll static void stop() throws Exception { try { if(context!=null)context.close(); } finally { if(pg!=null)pg.close(); } }
+    @BeforeEach void clean() { db.execute("TRUNCATE user_sync_events,outbox_events,sessions,users"); auth.register("Alice","a-secure-test-password","Alice"); }
+    static String token(Map<String,Object> login) { return (String)((Map<?,?>)login.get("tokens")).get("accessToken"); }
+    @Test void replacementAndLogoutUseProductionWriter() throws Exception {
+        assertThat(context.getBean(RevocationWriter.class)).isInstanceOf(TransactionalSessionOutbox.class);
+        var first = auth.login("alice","a-secure-test-password","pc");
+        var second = auth.login("alice","a-secure-test-password","pc");
+        assertThatThrownBy(() -> auth.me(token(first))).isInstanceOf(ApiFailure.class);
+        auth.logout(token(second));
+        assertThat(db.queryForList("SELECT payload->>'reason' FROM outbox_events",String.class)).containsExactlyInAnyOrder("REPLACED","LOGOUT");
+        assertThat(db.queryForList("SELECT payload->>'reason' FROM user_sync_events",String.class)).containsExactlyInAnyOrder("REPLACED","LOGOUT");
+        assertThatThrownBy(() -> auth.me(token(second))).isInstanceOf(ApiFailure.class);
+    }
+    @Test void productionFirstInsertFailureKeepsOldLoginValid() throws Exception {
+        var first = auth.login("alice","a-secure-test-password","pc");
+        db.execute("ALTER TABLE outbox_events ADD CONSTRAINT injected_failure CHECK (event_type <> 'session.revoked')");
+        try {
+            assertThatThrownBy(() -> auth.login("alice","a-secure-test-password","pc")).isInstanceOf(org.springframework.dao.DataAccessException.class);
+            assertThat(auth.me(token(first)).username()).isEqualTo("alice");
+            assertThat(db.queryForObject("SELECT count(*) FROM user_sync_events",Integer.class)).isZero();
+        } finally { db.execute("ALTER TABLE outbox_events DROP CONSTRAINT injected_failure"); }
+    }
+    @Test void productionSecondInsertFailureRollsBackLogoutAndOutbox() throws Exception {
+        var first = auth.login("alice","a-secure-test-password","pc");
+        db.execute("ALTER TABLE user_sync_events ADD CONSTRAINT injected_failure CHECK (event_type <> 'session.revoked')");
+        try {
+            assertThatThrownBy(() -> auth.logout(token(first))).isInstanceOf(org.springframework.dao.DataAccessException.class);
+            assertThat(auth.me(token(first)).username()).isEqualTo("alice");
+            assertThat(db.queryForObject("SELECT count(*) FROM outbox_events",Integer.class)).isZero();
+        } finally { db.execute("ALTER TABLE user_sync_events DROP CONSTRAINT injected_failure"); }
+    }
+}
