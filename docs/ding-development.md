@@ -44,3 +44,15 @@ Java 根包采用项目约定的 `io.github.milkychocolate.plugworldim`，实际
 已增加 `Messages.validate` 与不可变请求结果，以及 [WSS 接线约定](wss.md)。覆盖字段完整性、拒绝额外字段、UUID、消息类型和版本、文本类型、空文本及 Unicode 码点边界。不创建消息、不发 ACK、不改变鉴权或数据库。
 
 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-ding-components.ps1`：SyncInput 21 项、Messages 29 项通过，退出码 0；以 JDK 25 的 `--release 21` 编译。数据库与网络验收 NOT_RUN，PW-06 保持未完成。入口仍需由乙提供 JSON 解码、认证及事务接线，丙提供数据表。
+
+## PW-07 用户游标阶段
+
+新增 `SyncCursor`：以 HMAC-SHA256 绑定用户 UUID 和正整数进度，使用项目专用的 `plugworldim-sync-user-cursor-v1` 签名域。游标为无填充的 Base64url，初始值为字符串 `0`。客户端须原样保存游标，不自行构造或解释。构造时复制密钥，调用者后续修改数组不影响签名。
+
+`InvalidCursor` 对应 400 / VALIDATION_FAILED；密码学设施失败正常抛出内部错误。解码验证签名、用户、长度和规范编码，但不能证明游标对应的事件仍存在；同步服务仍需核对数据库事件、用户会话与授权。生产密钥由乙的配置提供，不在源码中写入真实密钥。尚未接入 HTTP 路由，PW-07 未完成。
+
+测试包含独立计算的固定向量、位置边界、跨用户、错误密钥、逐字节篡改和非规范 Base64 编码；运行入口与上述组件测试相同。
+
+实际结果：SyncInput 21 项、Messages 29 项、SyncCursor 59 项，合计 109 项通过，退出码 0。初始化检查与 `git diff --check` 通过。当前使用 JDK 25 / `--release 21`，Java 21 运行环境、数据库、NATS 和端到端验证仍为 NOT_RUN。
+
+下一阶段需要乙提供 Maven/MyBatis 配置、共享异常和事务接线，丙确认表字段及约束，再实现消息 Mapper/XML、发送事务与 Outbox。当前提交只完成可独立测试的组件，不将整项 PW-06/PW-07 标记为完成。
