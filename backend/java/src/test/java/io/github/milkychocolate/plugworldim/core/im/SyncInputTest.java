@@ -39,6 +39,9 @@ public final class SyncInputTest {
         equal(" \n\t 1 \r\n", " 1 ");
         equal("1" + "0".repeat(100000), "9223372036854775807");
         invalid("01"); invalid("-"); invalid("1."); invalid("1e+"); invalid("1.2.3");
+        invalid("1e2e3"); invalid("1e2.3"); invalid("0e1e2"); invalid("1e2true");
+        equal("[1e2,2e1]", "[100,20]");
+        equal("{\"limit\":1e2}", "{\"limit\":100}");
         invalid("\"" + "x".repeat(65536) + "\"");
         InputStream broken = new InputStream() {
             @Override public int read() throws IOException { throw new IOException("test read failure"); }

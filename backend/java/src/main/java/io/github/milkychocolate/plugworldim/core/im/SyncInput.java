@@ -71,6 +71,9 @@ final class SyncInput {
                 advance();
             }
         }
+        // Normalization must not turn an invalid suffix (e.g. 1e2e3) into valid JSON.
+        if(next!=-1 && next!=',' && next!=']' && next!='}' &&
+            next!=' ' && next!='\t' && next!='\r' && next!='\n') throw invalid();
         if(digits==0) return "0";
         if(negative) return "-1";
         if(minus && exponent>trailing) return "0.5";
