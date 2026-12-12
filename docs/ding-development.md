@@ -72,3 +72,13 @@ Java 根包采用项目约定的 `io.github.milkychocolate.plugworldim`，实际
 本轮首先提交撤销事务契约 `3cadd6b`，随后增加 `SessionOutbox.enqueueRevocation` 接口和不可变事件模型；不提供空实现，不创建伪持久化 Bean。事件模型测试不代表事务或发布测试。表字段/约束、MyBatis 类型映射、事务注入和 Gateway 消费均仍待对应负责人确认；确认前不实施未经验证的 SQL 或关闭 #12。
 
 验证：`scripts/test-ding-components.ps1` 通过 SyncInput 21、Messages 29、SyncCursor 59、SessionOutbox 19 项，合计 128 项，退出码 0；初始化检查与差异空白检查通过。数据库事务/NATS/HTTP/WSS 集成均 NOT_RUN。本轮只增加接口与事件模型，回退该提交不涉及数据库或部署回滚。
+
+## 同步输入与 SDK 对接补齐
+
+已核对甲 PR #10 的盘点文档，结果见 [SDK 对接核对](ding-sdk-review.md)，不替代 GitHub 批准或客户端运行验证。新增 [同步接口说明](sync.md) 与 [集成用例](ding-integration-cases.md)。
+
+修复 `SyncInput` 将 `1e2e3` 等非法后缀规范化成合法数字的风险（提交 `834f88a`）；新增 `SyncRequest`，校验解码后的两类请求、字段、UUID、版本、游标长度及精确整数分页参数。大整数先封顶再转换，不经 Double 丢失精度。未知版本映射 426，其余输入错误为 400。
+
+最新组件检查：SyncInput 27、Messages 29、SyncCursor 59、SessionOutbox 19、SyncRequest 40，合计 174 项通过，退出码 0。初始化与差异检查通过。JSON 解析器/HTTP 路由尚未接线，完整非法 JSON、重复键、尾随内容及总输入大小验证仍 NOT_RUN；数据库与网络集成同样 NOT_RUN。
+
+下一步仍为 #12 的乙丙契约确认与真实持久化实现；同步校验组件不承担身份认证、成员授权或数据库查询。新增模块可随对应提交回退，无数据库变更。

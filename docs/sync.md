@@ -1,0 +1,41 @@
+# HTTPS 增量同步接线约定
+
+状态：SyncInput、SyncRequest、SyncCursor 为独立组件；HTTP、鉴权、Mapper 查询与客户端持久化尚未接线。对应 #14，需甲乙丙确认集成结果。
+
+两个入口均为 HTTPS POST：`/v1/sync/user` 和 `/v1/sync/conversation`。仅通过 Authorization Bearer 传递凭据，不接受 URL/query/body 凭据或查询参数。用户身份由当前有效会话取得，不能信任请求中的用户 ID。
+
+## 请求与输入
+
+```json
+{"syncVersion":"1.0","type":"sync.user.request","requestId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","cursor":"0","limit":100}
+```
+
+```json
+{"syncVersion":"1.0","type":"sync.conversation.request","requestId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","conversationId":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","afterSeq":0,"limit":100}
+```
+
+不得缺字段或增加字段。UUID 使用完整格式。limit 接受任意正整数，有效值先封顶到 100 再转为有限整数。afterSeq 接受任意非负整数；超过数据库 signed64 上界的值可安全封顶为 Long.MAX_VALUE，用于 `seq > afterSeq` 查询，但必须先核验成员权限，且不得计算溢出的 `afterSeq + 1`。
+
+入口依次拒绝查询参数/无法解析的 JSON、执行鉴权，再验证版本、结构、游标及成员权限。SyncRequest 负责鉴权后的结构和数值验证，不负责 HTTP 处理。未知字符串版本为 426 / PROTOCOL_VERSION_UNSUPPORTED；其他格式错误为 400 / VALIDATION_FAILED。
+
+JSON 解码器必须保留数值精度（BigInteger/BigDecimal 或精确整数类型），不能先转 Double。SyncInput 只能规范化数字并限制输出缓冲区，不能替代完整 JSON 语法、重复键、尾随内容和总输入大小校验。相关入口接线及完整 JSON 解析测试仍 NOT_RUN。
+
+## 用户分页
+
+返回字段为 syncVersion、type=sync.user.page、requestId、events、nextCursor、hasMore。每个事件包含 eventId、cursor、kind、subjectId、revision。项目支持 friend.changed、conversation.changed、membership.changed，不返回消息、会话撤销或插件事件。
+
+初始 cursor 为字符串 `0`；其余为服务器签发并绑定用户的令牌。SyncRequest 仅检查字符串长度 1–256，随后必须调用 SyncCursor 核验签名/归属，并在数据库确认事件存在。客户端不得解析或比较游标大小。
+
+每页最多 effectiveLimit 个事件，额外读取一条以判断 hasMore。非空页 nextCursor 等于最后一个事件的 cursor；空页保留输入 cursor，hasMore=false。必须保证已提交事件前缀稳定，不能只依赖全局递增 ID 而跳过并发晚提交的事件。
+
+## 会话分页
+
+返回字段为 syncVersion、type=sync.conversation.page、requestId、conversationId、messages、hasMore。每条消息包含 conversationId、seq、messageId、senderId、requestId、createdAt、content。
+
+核验当前成员资格，不存在或无权访问的会话统一返回 403 / AUTHORIZATION_DENIED。消息从 afterSeq 后按连续序号返回，缺口应明确失败，不能返回伪成功页。超过当前已提交头部时返回空页且 hasMore=false；下一页使用本页最后一个 seq。
+
+## 响应与客户端事务
+
+成功与规范错误回显合法的请求 requestId；无法解析或非法 ID 时入口生成新的 UUID。响应设置 Cache-Control: no-store，不含凭据。未知服务错误正常失败，不伪造空页、错误码或推进游标。
+
+甲的客户端应在同一个本地事务内保存整页数据和连续进度；失败则一起回滚。按 hasMore 继续拉取直到终止页，不设置任意总页数上限。重复页不产生重复消息。上述分页、权限与原子写入均待真实数据库及客户端联调验证。
