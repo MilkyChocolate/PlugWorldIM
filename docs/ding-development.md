@@ -55,4 +55,4 @@ Java 根包采用项目约定的 `io.github.milkychocolate.plugworldim`，实际
 
 实际结果：SyncInput 21 项、Messages 29 项、SyncCursor 59 项，合计 109 项通过，退出码 0。初始化检查与 `git diff --check` 通过。当前使用 JDK 25 / `--release 21`，Java 21 运行环境、数据库、NATS 和端到端验证仍为 NOT_RUN。
 
-下一阶段需要乙提供 Maven/MyBatis 配置、共享异常和事务接线，丙确认表字段及约束，再实现消息 Mapper/XML、发送事务与 Outbox。当前提交只完成可独立测试的组件，不将整项 PW-06/PW-07 标记为完成。
+下一阶段先提供 [会话撤销 Outbox 最小接口](outbox-contract.md)，与乙 #4/#5/#7、丙 PW-02 对齐，不等待整个 PW-03 或 PW-06 完成。真实持久化依赖 Maven/MyBatis、数据源与表结构；接入后先支持会话撤销，再实现消息事务和同步查询。当前只完成可独立测试的组件，不将整项 PW-06/PW-07 标记为完成。
