@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.github.milkychocolate.plugworldim.core.persistence.OutboxMapper">
+  <insert id="insertRevocation">
+    INSERT INTO outbox_events(event_id,aggregate_type,aggregate_id,event_type,payload)
+    VALUES(#{eventId},'session',#{sessionId},'session.revoked',
+      jsonb_build_object('sessionId',CAST(#{sessionId} AS text),'reason',CAST(#{reason} AS text)))
+  </insert>
+  <insert id="insertUserRevocation">
+    INSERT INTO user_sync_events(user_id,event_type,payload)
+    VALUES(#{userId},'session.revoked',
+      jsonb_build_object('sessionId',CAST(#{sessionId} AS text),'reason',CAST(#{reason} AS text)))
+  </insert>
+</mapper>
