@@ -1,0 +1,24 @@
+name: Bootstrap
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify-bootstrap:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify bootstrap
+        shell: pwsh
+        run: ./scripts/verify-bootstrap.ps1
+      - name: Verify isolated failure detection
+        shell: pwsh
+        run: ./scripts/test-bootstrap.ps1

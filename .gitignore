@@ -1,0 +1,52 @@
+# Private migration input: local, read-only, never publish.
+/PlugWorldIM-MIGRATION-SUPPLEMENT.md
+
+# Dependencies, caches and build outputs
+node_modules/
+target/
+dist/
+build/
+coverage/
+.cache/
+.pytest_cache/
+__pycache__/
+.venv/
+.idea/
+.vscode/
+*.log
+*.tmp
+
+# Private configuration, credentials, certificates and personal data
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.local
+*.local.*
+!*.local.example
+secrets/
+private/
+.aws/
+.codex/
+.agents/
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.crt
+*.cer
+id_rsa*
+id_ed25519*
+*.db
+*.db-*
+*.sqlite*
+*.dump
+*.bak
+*.exe
+*.msi
+*.zip
+.DS_Store
+Thumbs.db
+# Keep package-lock.json, Cargo.lock and sanitized *.example files.
