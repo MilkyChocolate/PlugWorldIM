@@ -2,6 +2,8 @@
 
 状态：丁提供的对接草案，待乙确认调用与消费、丙确认表结构。用于解除 PW-03-E 与 PW-06 的循环等待，不代表持久化或发布已实现。
 
+跟踪任务：[PW-06-A #12](https://github.com/MilkyChocolate/PlugWorldIM/issues/12)。Java 接口 `core.im.SessionOutbox` 与不可变 `Revocation` 已提供；无默认实现、无 Spring Bean 注册，不会假装写入成功。乙可据此确定注入与调用位置，正式接线前须完成 Mapper 和真实事务验证。
+
 ## 调用与事务
 
 乙在退出或替换登录的同一个 `TransactionTemplate` 回调内更新会话状态，然后调用 `SessionOutbox.enqueueRevocation(event)`。event 包含 eventId、userId、sessionId 和 reason。reason 仅允许 LOGOUT、REPLACED、REVOKED。

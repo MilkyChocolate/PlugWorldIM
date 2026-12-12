@@ -5,7 +5,7 @@ try {
     New-Item -ItemType Directory -Force $outputDir | Out-Null
     $mainDir = 'backend/java/src/main/java/io/github/milkychocolate/plugworldim/core/im'
     $testDir = 'backend/java/src/test/java/io/github/milkychocolate/plugworldim/core/im'
-    $components = @('SyncInput', 'Messages', 'SyncCursor')
+    $components = @('SyncInput', 'Messages', 'SyncCursor', 'SessionOutbox')
     $sources = @()
     foreach ($component in $components) {
         $sources += "$mainDir/$component.java"
