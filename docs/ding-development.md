@@ -38,3 +38,9 @@ Java 根包采用项目约定的 `io.github.milkychocolate.plugworldim`，实际
 为独立于尚未提供的共享异常类型，组件以专用 `SyncInput.InvalidSyncInput` 表示输入校验失败；乙的 HTTP 接线须仅将该类型映射到 400 / VALIDATION_FAILED。I/O 失败和未知异常不能伪装成正常结果。组件只限制规范化后的缓冲区，不限制总输入字节数；服务入口须明确请求体限制。
 
 回退本次组件提交即可移除独立组件、测试与脚本；无数据库或部署变更。消息事务、Outbox 发布和同步路由尚未实现。
+
+## PW-06 请求校验阶段
+
+已增加 `Messages.validate` 与不可变请求结果，以及 [WSS 接线约定](wss.md)。覆盖字段完整性、拒绝额外字段、UUID、消息类型和版本、文本类型、空文本及 Unicode 码点边界。不创建消息、不发 ACK、不改变鉴权或数据库。
+
+`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-ding-components.ps1`：SyncInput 21 项、Messages 29 项通过，退出码 0；以 JDK 25 的 `--release 21` 编译。数据库与网络验收 NOT_RUN，PW-06 保持未完成。入口仍需由乙提供 JSON 解码、认证及事务接线，丙提供数据表。
