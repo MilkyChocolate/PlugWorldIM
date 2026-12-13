@@ -1,23 +1,23 @@
 # PW-01 盘点汇总
 
-**2026-12-13 · [#9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) · BLOCKED**。甲已汇入四人的首轮材料。main `6df876f` 包含 [#32](https://github.com/MilkyChocolate/PlugWorldIM/pull/32) 的独立组件和 [#33](https://github.com/MilkyChocolate/PlugWorldIM/pull/33) 的鉴权服务。正式迁移、生产撤销发布器仍在分支，完整产品尚不能独立部署。
+**2026-12-13 · [#9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) · BLOCKED**。甲已汇入四人的首轮材料。main `d1f9442` 包含 Java 鉴权服务、两版正式迁移、会话撤销写入器与单批发布组件。完整服务、桌面和安装包尚不能独立部署。
 
 ## 已收到的证据
 
 | 负责人及目标 | 已核对的交付 | 未完成的工作与验证边界 |
 | --- | --- | --- |
 | 甲 · `clients/desktop`、`clients/shared/protocol-sdk` | [桌面与 SDK 清单及对接答复](desktop-inventory.md)覆盖依赖、资源、鉴权、回执和分页。已核对丁的 [SDK 问题清单](ding-sdk-review.md) | 候选材料仅静态核对。代码与素材分发依据未齐，尚无本项目客户端工程。独立构建、账号隔离、离线重开及安装 NOT_RUN |
-| 乙 · [#2](https://github.com/MilkyChocolate/PlugWorldIM/issues/2) Java、Gateway 与鉴权 | #33 替代 #29 并合入主线。乙在 JDK 21 上报告 48 项通过。甲在干净检出复跑 48 项，另核对到期关闭、刷新与重新绑定 | 测试使用最小 Schema 和测试事件适配器。生产适配器未接入时退出及替换登录会失败并回滚。正式库角色、撤销写入与消费、容器及 Caddy 链路仍待联调 |
-| 丙 · [#16](https://github.com/MilkyChocolate/PlugWorldIM/issues/16) 数据、部署与 HTTP | [首轮交接](https://github.com/MilkyChocolate/PlugWorldIM/issues/9#issuecomment-7655611941)后，[Draft #34](https://github.com/MilkyChocolate/PlugWorldIM/pull/34) 替代 #31。丙在 `a472451` [报告](https://github.com/MilkyChocolate/PlugWorldIM/issues/19#issuecomment-7671215418) 16 项离线、18 项 PostgreSQL 机制、22 项正式 Schema 测试通过，覆盖空库、重入、带数据升级与受控回退 | 甲未复跑 #34。正式迁移仍待主线集成，角色权限、六服务和 TLS 未验。好友与群接口及样例待确认 |
-| 丁 · [#11](https://github.com/MilkyChocolate/PlugWorldIM/issues/11) 消息、Outbox 与同步 | 甲在 main 复跑 174 项独立检查。[WSS](wss.md)、[同步](sync.md)和[撤销事务](outbox-contract.md)已有约定。[#12](https://github.com/MilkyChocolate/PlugWorldIM/issues/12) 的撤销发布器 `df566c7` 另在分支，丁报告 6 项隔离集成测试 | 甲未复跑发布器。丁仍需逐文件核验版权和必要声明。主线有撤销接口，待接入实际事务与发布生命周期。消息持久化、提交后 ACK、分页查询及[集成用例](ding-integration-cases.md)仍待验证 |
+| 乙 · [#2](https://github.com/MilkyChocolate/PlugWorldIM/issues/2) Java、Gateway 与鉴权 | [#33](https://github.com/MilkyChocolate/PlugWorldIM/pull/33) 已合入。甲在隔离环境核对到期、重连、登录替换和退出。乙在 [#38](https://github.com/MilkyChocolate/PlugWorldIM/pull/38) 的 `b2f4566` 报告默认 Core 接入写入器后 66 项通过 | #38 尚未合入本次基线。甲验证时显式加载写入器。正式库角色、生产调度、容器及 Caddy 链路仍待联调 |
+| 丙 · [#16](https://github.com/MilkyChocolate/PlugWorldIM/issues/16) 数据、部署与 HTTP | [#34](https://github.com/MilkyChocolate/PlugWorldIM/pull/34) 已合入两版九表迁移和执行器。丙在 `40c85a4` [复测](https://github.com/MilkyChocolate/PlugWorldIM/issues/19#issuecomment-7672161830) 16 项离线、18 项 PostgreSQL 机制、22 项正式 Schema 测试通过，覆盖重入、升级和受控回退。[Draft #36](https://github.com/MilkyChocolate/PlugWorldIM/pull/36) 另报告 19 项权限测试通过 | 甲用正式 DDL 复测鉴权，未复跑迁移执行器或 #36。生产权限、六服务和 TLS 未验。好友与群接口及样例待确认 |
+| 丁 · [#11](https://github.com/MilkyChocolate/PlugWorldIM/issues/11) 消息、Outbox 与同步 | [#37](https://github.com/MilkyChocolate/PlugWorldIM/pull/37) 合入[会话撤销事务写入与单批发布](outbox-contract.md)。丁另报告 6 项独立 PostgreSQL/NATS 测试。甲已复测主线 Maven 和独立组件 | 甲未复跑独立 NATS 测试。生产连接、周期调度和 Gateway 消费未接通。消息持久化、提交后 ACK、分页查询及[集成用例](ding-integration-cases.md)仍待验证 |
 
 ### 甲的复测
 
-甲从 main `6df876f` 单分支克隆，核对提交及工作区，确认无本地迁移输入。在 Windows x64 上分别运行以下检查，均退出 0。各项按一次运行计数。
+甲在 Windows x64 上从无本地迁移输入的干净检出复测，核对提交及工作区。以下命令最终均退出 0。重复运行不累计计数。
 
-- `mvn.cmd -B -ntp -f backend/java/pom.xml clean verify` 使用 Maven 3.9.15 和 JDK 25.0.2，目标 Java 21。切换至临时 JDK 21.0.13.1 后加 `-o` 离线复测。两次 Surefire 报告均为 48 项通过，失败、错误、跳过均为 0，含 17 项隔离 PostgreSQL 集成测试。
-- JDK 21 下运行[临时 Java 客户端](desktop-inventory.md)，12 项会话断言通过。测试只经本机 HTTP/WS，未验证 Windows 客户端和 TLS。替换登录和退出均收到通用撤销原因，具体原因待生产适配器接入后复核。
-- `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/test-ding-components.ps1` 使用 `javac --release 21`，SyncInput 27、Messages 29、SyncCursor 59、SessionOutbox 19、SyncRequest 40，共 174 项独立断言。
+- `mvn.cmd -B -o -ntp -f backend/java/pom.xml clean verify` 使用 Maven 3.9.15、JDK 21.0.13.1 和已缓存依赖。`d1f9442` 的 65 项测试全部通过，失败、错误、跳过均为 0。包含 5 项正式 DDL 下的鉴权与撤销测试。此前 `6df876f` 在 JDK 25.0.2、21.0.13.1 均通过当时的 48 项。
+- [临时 Java 客户端](desktop-inventory.md)的 12 项会话断言通过。通过回环 HTTP/WS 验证正式 DDL 和真实写入器下的 `REPLACED`、`LOGOUT`，未使用生产数据库，未验证 NATS、Windows 客户端或 TLS。
+- `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/test-ding-components.ps1` 使用 `javac --release 21`，SyncInput 27、Messages 29、SyncCursor 59、SessionOutbox 19、SyncRequest 40，共 174 项断言。Maven 的 DingComponentsTest 也覆盖这些组件，两组数字不相加。
 
 ## 可以推进的范围和阻塞项
 

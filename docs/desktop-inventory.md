@@ -58,7 +58,7 @@
 | 当前凭据返回 `AUTH_REFRESH_REVOKED`、`AUTH_SESSION_REVOKED` 或 `AUTH_SESSION_EPOCH_STALE` | 停止旧会话重试并提示重新登录，无需等待撤销通知。已被轮换的旧凭据返回错误时不能覆盖新凭据 |
 | 旧连接迟到的关闭、绑定响应或撤销 | 仅当前连接的回调可改变连接状态。处理撤销时另行匹配当前会话，不能清除其他账号或新 `sessionId` 的凭据 |
 
-甲在 `6df876f` 的无私有输入检出中，用 JDK 21.0.13.1 的临时客户端复用 [AuthPostgresTest](../backend/java/src/test/java/io/github/milkychocolate/plugworldim/AuthPostgresTest.java) 的隔离服务和数据库。以下 12 项断言全部通过，退出 0。它们独立于仓库的 48 项 Maven 测试，临时程序未纳入构建。
+甲在 `d1f9442` 的干净检出中，用 JDK 21.0.13.1 运行临时 Java 客户端。按 [OutboxAuthPostgresTest](../backend/java/src/test/java/io/github/milkychocolate/plugworldim/OutboxAuthPostgresTest.java) 在临时 PostgreSQL 执行两版正式 DDL，显式加载 `OutboxConfiguration` 并核对真实写入器。按 [AuthPostgresTest](../backend/java/src/test/java/io/github/milkychocolate/plugworldim/AuthPostgresTest.java) 启动本机 Gateway 并限制其查询权限。以下 12 项断言全部通过，退出 0。临时程序未纳入仓库的 65 项 Maven 测试。
 
 1. 令测试访问令牌有效期为 5 秒，通过本机 HTTP 注册、登录，打开 WebSocket。检查首次绑定响应的请求 ID、用户、会话、类型和版本。
 2. 等待到期，下一条通知直接是 `1008 / AUTH_TOKEN_EXPIRED`，此前没有撤销帧。
@@ -70,10 +70,12 @@
 8. 发送 `ping`，收到相同请求 ID 的 `pong`。
 9. 在该连接再次绑定，收到 `rejected / VALIDATION_FAILED` 后连接关闭。
 10. 重新建立连接，再从另一设备标识登录同一账号，核对 `replacedExistingSession=true`、会话 ID 变化及新连接绑定成功。
-11. 在新连接绑定后读取旧连接的 `session.revoked`，核对旧会话 ID、`REVOKED` 和随后的关闭。新连接仍能正常收发心跳。
-12. 用新会话退出，核对 HTTP 204 且响应体为空。新连接收到对应会话 ID 和 `REVOKED` 后关闭。
+11. 在新连接绑定后读取旧连接的 `session.revoked`，核对旧会话 ID、`REPLACED` 和随后的关闭。新连接仍能正常收发心跳。
+12. 用新会话退出，核对 HTTP 204 且响应体为空。新连接收到对应会话 ID 和 `LOGOUT` 后关闭。
 
-测试适配器把撤销记录写入 `test_revocations`，[Gateway 查询](../backend/java/src/main/resources/mappers/gateway/GatewaySessionMapper.xml)从 `user_sync_events` 读取原因。此时查不到具体原因，两次通知均为兜底值 `REVOKED`。生产链路仍需验证 `REPLACED` 与 `LOGOUT`。实际传输使用回环 HTTP/WS。Windows 安全存储、桌面提示、账号切换竞态、Caddy TLS 及真实业务帧联调仍为 NOT_RUN。
+此前在 `6df876f` 使用测试适配器时，记录写入 `test_revocations`，[Gateway 查询](../backend/java/src/main/resources/mappers/gateway/GatewaySessionMapper.xml)从 `user_sync_events` 读取不到原因，两次通知均为兜底值 `REVOKED`。换用真实写入器后，Gateway 轮询可从用户事件中读到具体原因。若通知重复到达，已处理会话不得重复清理或影响其他会话。
+
+本轮实际传输使用回环 HTTP/WS。默认 Core 入口、NATS 推送、Windows 安全存储、桌面提示、账号切换竞态和 Caddy TLS 联调仍为 NOT_RUN。
 
 ### 丁 · SDK 对接答复
 
@@ -95,7 +97,7 @@
 
 ### 丙、丁 · 事件版本与成员标识待确认
 
-按 [#34 的候选约定](https://github.com/MilkyChocolate/PlugWorldIM/blob/a4724518bd7cb7a8d1e328e5485c3f778b1d9ee4/contracts/database/README.md#L236-L248)，甲接受按账号和事件种类隔离版本。好友变更的 `subjectId` 指私聊会话，普通会话变更指对应会话。即使两者 UUID 相同也分别比较 `revision`。同一事件按账号和 `eventId` 去重，重放无变化不产生新版本。
+按 [#34 合入的事件提案](https://github.com/MilkyChocolate/PlugWorldIM/blob/a4724518bd7cb7a8d1e328e5485c3f778b1d9ee4/contracts/database/README.md#L236-L248)，甲接受按账号和事件种类隔离版本。好友变更的 `subjectId` 指私聊会话，普通会话变更指对应会话。即使两者 UUID 相同也分别比较 `revision`。同一事件按账号和 `eventId` 去重，重放无变化不产生新版本。
 
 **成员事件缺少区分成员的字段。** 草案按会话与成员分别维护版本，[用户增量响应](sync.md)只列出 `eventId`、`cursor`、`kind`、`subjectId` 和 `revision`。例如同一群内 B 的版本 5 先到，C 的版本 1 后到，若只按群比较就会错丢 C 的更新。`eventId` 可区分不同事件并识别同一事件的重投，但不能指明变更的是哪名成员。
 

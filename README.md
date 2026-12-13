@@ -19,7 +19,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-bootstrap.ps1
 
 脚本检查协作文件、唯一任务/验收编号、相对链接及 Git 索引中的禁止路径。退出码 0 表示初始化结构检查通过，不代表产品功能通过。隔离副本负例与干净检出结果见 [验证记录](docs/bootstrap-validation.md)。
 
-CI 使用 PowerShell 7 运行初始化检查。main 的 [Bootstrap 作业](https://github.com/MilkyChocolate/PlugWorldIM/actions/runs/49091132538)已在 `6df876f` 通过。后续变更仍需在最终候选提交重新检查。
+CI 使用 PowerShell 7 运行初始化检查。main 的 [Bootstrap 作业](https://github.com/MilkyChocolate/PlugWorldIM/actions/runs/49116293939)已在 `d1f9442` 通过。后续变更仍需在最终候选提交重新检查。
 
 ### Java 鉴权与会话
 
@@ -29,7 +29,7 @@ CI 使用 PowerShell 7 运行初始化检查。main 的 [Bootstrap 作业](https
 mvn -B -f backend/java/pom.xml clean verify
 ```
 
-见 [Java 服务说明](backend/java/README.md)和[客户端接口核对](docs/desktop-inventory.md)。测试使用最小 Schema 和测试事件适配器。正式迁移、生产 Outbox、NATS 及 Caddy HTTPS/WSS 仍需另行验证。
+见 [Java 服务说明](backend/java/README.md)、[Outbox 接线](backend/java/OUTBOX.md)和[客户端接口核对](docs/desktop-inventory.md)。部分测试使用最小 Schema，鉴权与撤销集成测试还在隔离库执行[正式 DDL](contracts/database/README.md)并显式加载写入器。默认服务入口、NATS 调度与消费、Caddy HTTPS/WSS 仍需联调。
 
 ### 消息与同步组件
 
@@ -49,4 +49,4 @@ Java 模块已在隔离环境验证 Spring Boot 3.5、MyBatis Starter 3.0.5 和 
 
 [PR #28](https://github.com/MilkyChocolate/PlugWorldIM/pull/28) 已合入协作流程。按[工作约定](AGENTS.md)在个人分支完成作者自查、同步和 CI，再经 PR 集成。
 
-[PW-01 总任务 #9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) 已汇总[四人首轮证据](docs/inventory.md)及[客户端接口答复](docs/desktop-inventory.md)。使用与分发条件、正式 Schema 和跨模块联调仍有缺项，六项产品验收均未运行。
+[PW-01 总任务 #9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) 已汇总[四人首轮证据](docs/inventory.md)及[客户端接口答复](docs/desktop-inventory.md)。使用与分发条件、部署权限 和跨模块联调仍有缺项，六项产品验收均未运行。
