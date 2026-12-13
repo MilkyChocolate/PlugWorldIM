@@ -1,0 +1,16 @@
+**
+!deploy/
+!deploy/migrate.Dockerfile
+!deploy/migrate.Dockerfile.dockerignore
+!deploy/migrate-entrypoint.py
+!contracts/
+!contracts/database/
+!contracts/database/migrate.py
+!contracts/database/provision_roles.py
+!contracts/database/roles.sql
+!contracts/database/migrations/
+!contracts/database/migrations/manifest.json
+!contracts/database/migrations/0001_im.up.sql
+!contracts/database/migrations/0001_im.down.sql
+!contracts/database/migrations/0002_group_operations.up.sql
+!contracts/database/migrations/0002_group_operations.down.sql

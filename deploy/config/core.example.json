@@ -1,0 +1,13 @@
+{
+  "postgresHost": "postgres",
+  "postgresPort": 5432,
+  "postgresDatabase": "plugworldim",
+  "postgresUser": "pwim_local_core",
+  "postgresPasswordFile": "secrets/postgres-password",
+  "jwtSigningKeyFile": "secrets/jwt-signing-key",
+  "coreUrl": "http://core:8080",
+  "natsUrl": "nats://nats:4222",
+  "publicOrigin": "https://localhost:8443",
+  "accessTokenSeconds": 900,
+  "refreshTokenSeconds": 2592000
+}

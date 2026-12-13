@@ -1,0 +1,25 @@
+{
+    auto_https disable_redirects
+    skip_install_trust
+}
+https://localhost {
+    tls internal
+    handle /__infra/tls-health {
+        header Cache-Control no-store
+        respond "caddy-tls-ok" 200
+    }
+    handle /v1/* {
+        reverse_proxy gateway:8080
+    }
+    handle {
+        respond "Not found" 404
+    }
+}
+http://127.0.0.1:8081 {
+    handle /__infra/caddy-health {
+        respond "caddy-process-ok" 200
+    }
+    handle {
+        respond "Not found" 404
+    }
+}

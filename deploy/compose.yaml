@@ -1,0 +1,116 @@
+services:
+  postgres:
+    image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+    environment:
+      POSTGRES_DB: plugworldim
+      POSTGRES_USER: pwim_admin
+      POSTGRES_PASSWORD_FILE: /run/secrets/admin-password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    secrets:
+      - admin-password
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U pwim_admin -d plugworldim]
+      interval: 2s
+      timeout: 2s
+      retries: 60
+  nats:
+    image: nats:2.10-alpine@sha256:b83efabe3e7def1e0a4a31ec6e078999bb17c80363f881df35edc70fcb6bb927
+    command: [--http_port, '8222']
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:8222/healthz']
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  migrate:
+    build:
+      context: ..
+      dockerfile: deploy/migrate.Dockerfile
+    environment:
+      PGHOST: postgres
+      PGPORT: '5432'
+      PGDATABASE: plugworldim
+    secrets:
+      - admin-password
+      - migrator-password
+      - core-password
+      - gateway-password
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+  core:
+    build:
+      context: ../backend/java
+      dockerfile: Dockerfile
+    command: [core]
+    user: '10001:10001'
+    environment:
+      PWIM_CONFIG_FILE: /run/plugworldim/config.json
+      PWIM_LISTEN_PORT: '8080'
+    volumes:
+      - type: bind
+        source: ${PWIM_LOCAL_DIR:?Run prepare-local.py and provide its compose.env}/core
+        target: /run/plugworldim
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+  gateway:
+    build:
+      context: ../backend/java
+      dockerfile: Dockerfile
+    command: [gateway]
+    user: '10001:10001'
+    environment:
+      PWIM_CONFIG_FILE: /run/plugworldim/config.json
+      PWIM_LISTEN_PORT: '8080'
+    volumes:
+      - type: bind
+        source: ${PWIM_LOCAL_DIR:?Run prepare-local.py and provide its compose.env}/gateway
+        target: /run/plugworldim
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+  caddy:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    environment:
+      PWIM_PUBLIC_PORT: ${PWIM_HTTPS_PORT:-8443}
+    ports:
+      - '127.0.0.1:${PWIM_HTTPS_PORT:-8443}:443'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:8081/__infra/caddy-health']
+      interval: 2s
+      timeout: 2s
+      retries: 30
+secrets:
+  admin-password:
+    file: ${PWIM_LOCAL_DIR:?Provide local configuration}/secrets/admin-password
+  migrator-password:
+    file: ${PWIM_LOCAL_DIR:?Provide local configuration}/secrets/migrator-password
+  core-password:
+    file: ${PWIM_LOCAL_DIR:?Provide local configuration}/secrets/core-password
+  gateway-password:
+    file: ${PWIM_LOCAL_DIR:?Provide local configuration}/secrets/gateway-password
+volumes:
+  postgres-data:
+  caddy-data:
+  caddy-config:
