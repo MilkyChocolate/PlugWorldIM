@@ -1,9 +1,11 @@
 # PostgreSQL migration runner
 
-This delivery implements the migration mechanism only. It contains **no IM
-business schema or production migration manifest**. An absent, empty, incomplete
-or inconsistent bundle fails before connecting. Business tables, shared column
-contracts and production rollback conditions require a separate reviewed delivery.
+This delivery includes the migration runner and the PostgreSQL 16 IM bundle in
+`contracts/database/migrations`: `0001_im` creates eight business tables and
+`0002_group_operations` adds group operation receipts. The bundle initializes an
+empty database only. An absent, empty, incomplete or inconsistent bundle fails
+before connecting. Database roles and complete Java/deployment acceptance are
+separate deliveries.
 
 ## Runtime and connection
 
@@ -22,7 +24,7 @@ failure messages. It does not print SQL, database output, connection parameters,
 or subprocess exception details. Do not enable external shell tracing of secrets.
 
 ```powershell
-python contracts/database/migrate.py --directory path/to/reviewed-bundle
+python contracts/database/migrate.py --directory contracts/database/migrations
 ```
 
 The selected role must own the managed objects and have the DDL privileges needed
@@ -32,7 +34,8 @@ the migration ledger. Role provisioning and its acceptance are separate work.
 ## Bundle contract
 
 A directory contains `manifest.json` and exactly its declared `.sql` files. For
-example, a *future reviewed* bundle could have this shape:
+example, the delivered bundle has these version/name pairs (the actual manifest
+also contains rollback safety conditions):
 
 ```json
 {
@@ -44,7 +47,6 @@ example, a *future reviewed* bundle could have this shape:
 }
 ```
 
-These names are illustrative; this delivery does not provide those SQL files.
 Versions must be ordered contiguous integers starting at 1, with maximum 9999.
 Names match `[a-z][a-z0-9_]{0,62}`. Files are UTF-8 and named
 `0001_im.up.sql`, `0002_group_operations.up.sql`, etc. Symbolic links and
@@ -116,7 +118,7 @@ metadata and pass its own check. The operator must explicitly authorize the
 **expected current version**, for example:
 
 ```powershell
-python contracts/database/migrate.py --directory path/to/reviewed-bundle --target 1 --allow-rollback 2
+python contracts/database/migrate.py --directory contracts/database/migrations --target 1 --allow-rollback 2
 ```
 
 This refuses if current version is not exactly 2. Rollback takes access-exclusive
@@ -126,9 +128,13 @@ window and stop application traffic; lock acquisition can time out. Conditions
 must cover every possible data-loss case, including dependent objects and columns.
 The operator authorization cannot override a missing or false precondition. Do
 not use `SELECT true` for destructive business rollback or rely on `safe=true`
-as proof. This phase demonstrates only test migrations: dropping an empty test
-table, or dropping a new column only while all of its values are null. Real
-business rollback SQL and its safety proofs remain unimplemented.
+as proof. The v2 precondition requires every receipt row to be absent; v1 tables
+and their data remain intact when returning to v1. The v1 precondition names all
+eight IM tables and requires them all to be empty. A request to return from v2
+to zero rolls back atomically if either condition fails; no intermediate version
+change is retained. The migration ledger is preserved for subsequent re-upgrade.
+There is no destructive override or CASCADE. Stop traffic and assess backups and
+the retry window before any rollback.
 
 ## Verification
 
@@ -149,7 +155,7 @@ powershell -NoProfile -File scripts/verify-data-migrations.ps1
 ```
 
 The tests create uniquely named `pwim_migration_test_<random>` databases from
-`template0` and register cleanup immediately after creation. They never migrate
+`template0` (IM cases use `pwim_im_test_<random>`) and register cleanup immediately after creation. They never migrate
 the administrative database or inspect existing application data. Cleanup drops
 only the generated database, terminating its connections. A killed test process
 can leave that named test database behind; remove only identified test leftovers.
@@ -162,11 +168,103 @@ skipped tests or failed assertions. Standalone commands are also available:
 ```powershell
 python -m unittest discover -s tests/database -p test_migration_runner.py -v
 python -m unittest discover -s tests/database -p test_migration_runner_postgres.py -v
+python -m unittest discover -s tests/database -p test_im_migrations_postgres.py -v
 ```
 
 Database tests cover empty initialization, repeat execution, upgrade with existing
 data and constraint enforcement, concurrent serialization, transactional DDL/data
 failure, unknown/gapped/modified history, refusal of unregistered nonempty
 databases, explicitly authorized rollback, safety refusal and re-upgrade.
-No successful runner test establishes compatibility with the pending IM schema,
-application roles, Java services, or complete deployment.
+IM schema tests additionally exercise the actual local UserMapper, SessionMapper
+and GatewaySessionMapper SQL on the formal tables, receipt identity boundaries,
+message constraints/atomic rollback, Outbox linkage and revocation payloads, and
+user-event payload/identity checks. These are SQL compatibility tests; they do not
+establish Java application wiring, application role permissions, NATS behavior,
+HTTP authorization or full deployment.
+
+## Delivered schema and business obligations
+
+`users` and `sessions` support the existing account SQL. The current client slot
+is `DESKTOP`; `refresh_token_hash` is nullable after revocation, unique when
+present, and required for an active slot. Replacement updates the slot's session
+ID and epoch. Revocation rows deliberately do not reference the mutable current
+`sessions.session_id`, so an event can retain the replaced session's ID.
+
+`conversations` uses `DIRECT` and `GROUP`. Direct users are a strictly increasing
+PostgreSQL UUID pair; a pair has at most one direct conversation. Group rows have
+no direct pair and require a creator/request identity. `friendships` has the same
+ordered pair as its referenced direct conversation (a composite foreign key),
+preventing self-friendship, reversed pairs and mismatched private chats.
+`conversation_members` preserves one row per conversation/user, including departed
+members; `left_at IS NULL` identifies active membership. Membership authorization,
+friendship checks and rejoining semantics remain business-layer obligations.
+
+`messages` accepts TEXT only and 1..4096 Unicode characters, with UUID identity,
+positive sequence and uniqueness by conversation/request and conversation/seq.
+The business layer must check sender and body on replay, lock the conversation
+before taking/incrementing next_seq, check active membership, and commit message,
+sequence and Outbox together before ACK. A foreign key is not authorization.
+
+`outbox_events` permits only the currently defined `message.created` and
+`session.revoked` consumers. A message event references the same conversation as
+its message and exists at most once per message. A revocation has no message or
+conversation reference, aggregate_type=session, aggregate_id=sessionId and exactly
+`{sessionId,reason}` with reason LOGOUT, REPLACED or REVOKED. Pending rows have a
+(created_at,event_id) partial index. `attempts` defaults to zero and counts committed
+successful publication markings in the current delivery SQL; failed transactions
+do not increase it. It is not a count of failed network attempts.
+
+`user_sync_events` has a positive BIGINT identity cursor and (user_id,cursor_id)
+primary key. Its public types are friend.changed, conversation.changed and
+membership.changed; session.revoked is internal and must be excluded from public
+state sync responses. Public event payloads require UUID eventId/subjectId, a kind
+matching event_type and a numeric positive signed-64-bit revision. Internal
+revocation payloads use the same sessionId/reason shape as Outbox.
+
+`group_operation_receipts` stores original target and actual added-member UUID
+arrays. Its primary key is (actor_id,operation,conversation_id,request_id); CREATE
+also has a partial unique (actor_id,request_id) key, so retrying creation cannot
+silently create another group. Different actors have independent request identity.
+The DDL checks array shape/non-null items, excludes the actor from targets, and
+checks CREATE/ADD set relationships. **Sorting and deduplicating arrays in
+PostgreSQL UUID order is a business requirement, not a DDL guarantee.** No arbitrary
+member-count limit or SQL helper routine is added. CREATE receipt conversation
+identity, current membership/friendship and immutable first-result replay must be
+checked by the group transaction. Schema tests intentionally demonstrate that
+noncanonical ordering/duplicates need business validation.
+
+## Proposed revision and locking protocol (pending business integration)
+
+The following is the C-owned proposal for #23/#24/#25, not an assertion that all
+producers/readers have implemented or other owners approved it. Friendships,
+conversations and conversation_members each have revision BIGINT DEFAULT 1 CHECK
+>0. DDL does not increment revisions automatically. A visible change must increment
+the affected object's revision in the same transaction and copy it to each
+recipient's event; replay without a change must not increment or emit a new event.
+Proposed subjects: friend.changed uses the direct conversation ID to identify the
+friendship pair; conversation.changed uses conversation_id; membership.changed
+uses conversation_id and carries the affected userId in the business payload.
+Membership revision is scoped to (conversation_id,user_id), so consumers must use
+both payload userId and subjectId when comparing it. The exact payload snapshots
+and consumer object keys require confirmation before Java/SDK integration.
+
+All producers (including revocation producers) must identify affected users before
+cursor allocation, acquire their users rows FOR UPDATE in PostgreSQL UUID order,
+then acquire other business rows in a documented consistent table/key order,
+perform mutations and allocate events, retaining locks through commit. Readers of
+user-state pages must use the same user's lock before establishing the stable
+prefix. Under READ COMMITTED, take the lock in a separate statement before the
+page SELECT so the page receives a snapshot after preceding writers have committed.
+Readers must not lock users after business rows. A single global identity is not
+commit order: gaps are legal, and a later cursor must never cause a still-pending
+lower cursor for that user to be skipped.
+
+The existing authentication paths are **not yet certified against this protocol**:
+login locks user then session, while logout currently locks session before its
+revocation writer. Introducing the required user lock in that writer, or even a
+user foreign-key check during event insertion, can conflict with concurrent login.
+The authentication owner must align logout/refresh/revocation lock order before
+cross-module integration. These migrations preserve foreign keys instead of
+concealing that risk. A successful DDL/SQL test does not certify the existing Java
+logout path, cross-module deadlock freedom, stable-prefix service pagination or
+revision projection. Those integrations remain NOT_RUN here.

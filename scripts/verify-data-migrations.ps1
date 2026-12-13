@@ -25,7 +25,9 @@ try {
     }
     & $Python -c $testLauncher $testDirectory 'test_migration_runner_postgres.py'
     if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL acceptance failed or BLOCKED.' }
-    Write-Output 'Offline and PostgreSQL migration acceptance passed.'
+    & $Python -c $testLauncher $testDirectory 'test_im_migrations_postgres.py'
+    if ($LASTEXITCODE -ne 0) { throw 'IM schema acceptance failed or BLOCKED.' }
+    Write-Output 'Offline, migration mechanism and IM schema PostgreSQL acceptance passed.'
     exit 0
 }
 catch {

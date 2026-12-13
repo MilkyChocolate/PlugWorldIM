@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "migrations": [
+    {
+      "version": 1,
+      "name": "im",
+      "rollback": {
+        "safe": true,
+        "precondition": "SELECT NOT EXISTS (SELECT 1 FROM public.user_sync_events) AND NOT EXISTS (SELECT 1 FROM public.outbox_events) AND NOT EXISTS (SELECT 1 FROM public.messages) AND NOT EXISTS (SELECT 1 FROM public.conversation_members) AND NOT EXISTS (SELECT 1 FROM public.friendships) AND NOT EXISTS (SELECT 1 FROM public.conversations) AND NOT EXISTS (SELECT 1 FROM public.sessions) AND NOT EXISTS (SELECT 1 FROM public.users)"
+      }
+    },
+    {
+      "version": 2,
+      "name": "group_operations",
+      "rollback": {
+        "safe": true,
+        "precondition": "SELECT NOT EXISTS (SELECT 1 FROM public.group_operation_receipts)"
+      }
+    }
+  ]
+}
