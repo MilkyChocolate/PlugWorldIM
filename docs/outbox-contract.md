@@ -1,6 +1,6 @@
 # 会话撤销 Outbox 最小接口
 
-已提供撤销事件模型、事务写入、单批发布逻辑和对应 Mapper。鉴权与发布已通过显式导入配置的隔离测试，正式入口、表结构、后台调度和 Gateway 消费仍待集成。
+已提供撤销事件模型、事务写入、单批发布逻辑和对应 Mapper。鉴权与发布已通过显式导入配置的隔离测试，鉴权测试使用仓库正式 DDL；正式入口、后台调度和 Gateway 消费仍待集成。
 
 跟踪任务为 [PW-06-A #12](https://github.com/MilkyChocolate/PlugWorldIM/issues/12)。`TransactionalSessionOutbox` 实现 `SessionOutbox` 和鉴权的 `RevocationWriter`。`OutboxConfiguration` 注册写入器和发布事务适配器，需乙在 Core 中显式导入。详见 [Core 接线说明](../backend/java/OUTBOX.md)。
 
@@ -39,7 +39,7 @@ flush 成功后才更新 published_at；超时必须回滚标记并保留待重�
 
 - 乙（#4、#7）：事务注入方式、未开启事务时的拒绝方式、两次写入失败如何触发外层回滚。
 - 乙（#5）：subject、JSON 字段、重复事件与旧连接清理，通知丢失时 Core 权限复查。
-- 丙（PW-02）：上述字段、默认值、外键、唯一约束、JSONB 与 UUID 映射、索引、事件清理策略。
+- 丙（PW-02）：正式 DDL 已用于鉴权集成测试；事件清理策略及生产权限仍待对齐。
 - 乙（#3）：后台发布任务的生命周期和错误暴露方式；丁不修改公共装配入口。
 
 ## 单批发布和重试
@@ -63,4 +63,4 @@ mvn -B -f tests/outbox/pom.xml "-Dnats.server=C:/tools/nats-server.exe" test
 
 ## 仍需验证的集成路径
 
-正式迁移下复测会话状态与两条事件的原子提交、任一插入失败后的完整回滚及事务外拒绝。完成 Core 和 Gateway 接线后，验证真实网络超时、进程重启恢复、重复消费幂等及后台任务关闭。隔离测试使用最小表和测试适配器，不能据此判定整条生产链路已通过。
+`OutboxAuthPostgresTest` 已使用仓库两份正式 DDL 验证退出、替换、任一事件插入失败的回滚，以及发布失败保留撤销状态和补发。此组捕获传输边界，不连接 NATS；独立 NATS 测试使用最小表和生产事务适配器。迁移执行器及生产权限未由本组测试覆盖。完成 Core 和 Gateway 接线后，仍需验证真实网络超时、进程重启恢复、重复消费幂等及后台任务关闭，不能据此判定整条生产链路已通过。

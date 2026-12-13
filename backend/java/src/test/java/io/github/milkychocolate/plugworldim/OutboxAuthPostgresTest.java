@@ -23,7 +23,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import static org.assertj.core.api.Assertions.*;
 
-/** Real AuthService with the production writer explicitly imported; no fake event adapter. */
+/** Real AuthService and writer against the checked-in IM schema; transport is captured below. */
 class OutboxAuthPostgresTest {
     @TempDir static Path directory;
     static EmbeddedPostgres pg;
@@ -38,14 +38,23 @@ class OutboxAuthPostgresTest {
             app.addPrimarySources(List.of(OutboxConfiguration.class));
             context = app.run(); auth = context.getBean(AuthService.class);
             db = new JdbcTemplate(context.getBean(DataSource.class));
-            db.execute("CREATE TABLE users(user_id uuid PRIMARY KEY,username text UNIQUE NOT NULL,display_name text NOT NULL,password_hash text NOT NULL)");
-            db.execute("CREATE TABLE sessions(user_id uuid REFERENCES users,client_type text,session_id uuid UNIQUE NOT NULL,session_epoch bigint NOT NULL CHECK(session_epoch>0),refresh_token_hash text UNIQUE,status text NOT NULL,device_id text NOT NULL,expires_at timestamptz NOT NULL,updated_at timestamptz DEFAULT now(),PRIMARY KEY(user_id,client_type))");
-            db.execute("CREATE TABLE outbox_events(event_id uuid PRIMARY KEY,aggregate_type text NOT NULL,aggregate_id uuid NOT NULL,event_type text NOT NULL,payload jsonb NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),published_at timestamptz,attempts integer NOT NULL DEFAULT 0)");
-            db.execute("CREATE TABLE user_sync_events(user_id uuid REFERENCES users,event_type text NOT NULL,payload jsonb NOT NULL,cursor_id bigserial)");
+            Path root = Path.of("").toAbsolutePath();
+            while (root != null && !java.nio.file.Files.isRegularFile(root.resolve("contracts/database/migrations/0001_im.up.sql"))) {
+                root = root.getParent();
+            }
+            if (root == null) throw new IllegalStateException("Checked-in IM migration scripts are required");
+            try (var connection = context.getBean(DataSource.class).getConnection()) {
+                connection.setAutoCommit(false);
+                for (String script : List.of("0001_im.up.sql", "0002_group_operations.up.sql")) {
+                    org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(connection,
+                        new org.springframework.core.io.FileSystemResource(root.resolve("contracts/database/migrations").resolve(script)));
+                }
+                connection.commit();
+            }
         } catch (Exception failure) { if(context!=null)context.close();pg.close();throw failure; }
     }
     @AfterAll static void stop() throws Exception { try { if(context!=null)context.close(); } finally { if(pg!=null)pg.close(); } }
-    @BeforeEach void clean() { db.execute("TRUNCATE user_sync_events,outbox_events,sessions,users"); auth.register("Alice","a-secure-test-password","Alice"); }
+    @BeforeEach void clean() { db.execute("TRUNCATE group_operation_receipts,user_sync_events,outbox_events,messages,conversation_members,friendships,conversations,sessions,users"); auth.register("Alice","a-secure-test-password","Alice"); }
     static String token(Map<String,Object> login) { return (String)((Map<?,?>)login.get("tokens")).get("accessToken"); }
     // Capture the transport boundary here. Real NATS delivery is tested in tests/outbox.
     static class CapturingTransport implements RevocationPublisher.Transport {
