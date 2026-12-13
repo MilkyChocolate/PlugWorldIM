@@ -45,3 +45,16 @@ AI 工具与实际模型（未知写未知）：
 负责人随后明确要求 PR 作者可以使用自己的 GPT 辅助审核、自查并自行合并，并要求删除保护方案文档。采用该决定，覆盖上述历史记录中的独立批准等待项；PR 模板要求记录 GPT 审核摘要、人工取舍、修复和最终提交测试。GitHub 不支持作者正式批准自己的 PR，故远端必需批准人数设为 0；PR、CI、同步最新 main、禁止强推删除与管理员约束保留。该决定由负责人明确作出，不将 GPT 审核伪称为其他成员批准。
 
 main 保护已通过真实 API 写入和回读验证，初始化 Bootstrap 的远端成功记录亦已核实，见 [验证记录](../bootstrap-validation.md)。较早的 Actions 未运行及未发布状态为当时快照，本地产品验收仍全部 NOT_RUN。此次只修改保护设置与流程文档，不代表产品功能开发或源码许可核验完成。
+
+## 2026-12-12 · PW-01 设计与规划、测试与评审准备
+
+- 甲（nilesthump）要求 Codex（GPT-6）领取并完成甲当前能做的工作。甲确认了账号、Git 署名和本轮授权范围，包括只读核验、创建 [#9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9)、推送独立分支和开 Draft PR。
+- AI 对照任务依赖检查了项目文件、工具链、依赖锁定、资源与契约，整理出[甲的核验结果](../desktop-inventory.md)和[各人待补材料](../inventory.md)。重试读取失败项后，将测试所需的编译产物和缺失输入分开记录。没有导入或运行产品代码。
+- 基线为本项目 0ddf8d4。[远端检查](https://github.com/MilkyChocolate/PlugWorldIM/actions/runs/48962822249)与干净检出复测均通过。命令、退出码、隔离断言及限制见核验结果。候选提交和后续检查见 #9 对应的 Draft PR。
+- 人工已确认职责与操作边界。技术取舍与全员确认仍待记录，产品测试与交付 NOT_RUN。
+
+## 2026-12-13 · PW-01 汇总与复测
+
+- 甲（nilesthump）要求 Codex（GPT-6）同步最新提交并完成可执行任务。AI 对照 main `a786172`、团队 Issue 和各候选分支，整理[四人交付](../inventory.md)，补充[甲对乙、丙、丁的接口答复](../desktop-inventory.md)。
+- 审核发现初稿仍沿用早期的批准要求，且缺少后续交付。保留 [#28](https://github.com/MilkyChocolate/PlugWorldIM/pull/28) 的流程修订，区分已合入组件、草稿分支及其作者测试，避免重复计数。丁对 `b662f8c` 的评审只覆盖当时的差异。
+- 甲复跑 Java 组件检查，174 项通过。其他成员的候选分支测试未在本轮重跑。仓库改动限 [#9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) 的六份文档。甲确认个人分支无人依赖，授权变基、带精确租约推送并在检查通过后自行合并。最终差异与复测记录见 [#10](https://github.com/MilkyChocolate/PlugWorldIM/pull/10)，客户端运行与端到端验收 NOT_RUN。
