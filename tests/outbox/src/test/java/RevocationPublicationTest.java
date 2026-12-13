@@ -1,5 +1,6 @@
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.milkychocolate.plugworldim.core.im.RevocationPublisher;
+import io.github.milkychocolate.plugworldim.core.im.SpringRevocationTransactions;
 import io.github.milkychocolate.plugworldim.core.persistence.RevocationDeliveryMapper;
 import io.nats.client.Connection;
 import io.nats.client.Nats;
@@ -75,11 +76,7 @@ final class RevocationPublicationTest {
         factory.setDataSource(source);
         factory.setMapperLocations(new ClassPathResource("mappers/core/RevocationDeliveryMapper.xml"));
         var sessions = new SqlSessionTemplate(factory.getObject());
-        var mapper = sessions.getMapper(RevocationDeliveryMapper.class);
-        var tx = new TransactionTemplate(new DataSourceTransactionManager(source));
-        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        tx.setTimeout(10);
-        transactions = work -> tx.execute(status -> work.applyAsInt(mapper));
+        transactions = new SpringRevocationTransactions(sessions, new DataSourceTransactionManager(source));
     }
 
     @AfterAll void stop() throws Exception {

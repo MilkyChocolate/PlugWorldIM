@@ -30,7 +30,6 @@
       <groupId>org.mybatis.spring.boot</groupId>
       <artifactId>mybatis-spring-boot-starter</artifactId>
       <version>3.0.5</version>
-      <scope>test</scope>
     </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
@@ -69,6 +68,7 @@
         <configuration>
           <includes>
             <include>**/core/im/RevocationPublisher.java</include>
+            <include>**/core/im/SpringRevocationTransactions.java</include>
             <include>**/core/persistence/RevocationDeliveryMapper.java</include>
           </includes>
         </configuration>

@@ -1,6 +1,6 @@
 # 会话撤销持久化接线
 
-`TransactionalSessionOutbox` 同时实现鉴权端的 `RevocationWriter` 和丁侧的 `SessionOutbox`。只实现事务写入，尚不包含 NATS 发布器。
+`TransactionalSessionOutbox` 同时实现鉴权端的 `RevocationWriter` 和丁侧的 `SessionOutbox`。它在鉴权事务中保存撤销事件，`RevocationPublisher` 在独立事务中领取已提交的记录并发布。
 
 ## Core 接线
 
@@ -31,4 +31,12 @@ mvn -B -f backend/java/pom.xml verify
 
 前者验证 Mapper/事务、真实 AuthService 的替换登录与退出，以及独立组件。覆盖事务外拒绝、两个写入点失败、外层失败、捕获写入异常后仍回滚、错误数据源拒绝。后者还回归乙的配置、鉴权、HTTP/WebSocket 和 Mapper 测试。
 
-测试失败或依赖不足必须非零退出。没有 NATS、Docker、正式迁移或 TLS 端到端验收，不以本测试结果关闭 #12。发布器后续需按已确认生命周期接入 NATS；本实现不把 published_at 标记为已发布。
+测试失败或依赖不足必须非零退出。真实 NATS 隔离测试由 `tests/outbox` 提供。正式迁移、后台生命周期、Gateway 消费、Docker 和 TLS 端到端仍待验收。写入器不更新 published_at，发布器仅在 flush 成功后更新。
+
+## 发布事务与传输接线
+
+`OutboxConfiguration` 同时注册 `SpringRevocationTransactions`。该适配器验证 Mapper 与事务管理器引用同一 DataSource，使用 REQUIRES_NEW 和 10 秒事务超时。它将领取、发送、flush 和发布标记放在同一个短事务中，提交成功后才返回数量。发布应由后台调度调用，不能在鉴权事务回调内触发。
+
+乙完成 Core 的显式导入后，可将该事务适配器和绑定实际 NATS 连接的 `RevocationPublisher.Transport` 传给发布器。Transport 的 publish 和 flush 必须使用同一连接。周期调度、失败重试、关闭等待及 Gateway 重复消费仍需生产接线。当前配置不会自行创建 NATS 连接或启动任务。
+
+鉴权集成测试显式导入实际配置，验证退出、替换产生的记录可由发布器领取，以及发布失败不恢复已撤销会话。该组测试捕获传输边界。真实 NATS 测试使用同一个生产事务适配器，运行方式见 [发布契约](../../docs/outbox-contract.md)。
