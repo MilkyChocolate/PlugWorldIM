@@ -58,3 +58,9 @@ main 保护已通过真实 API 写入和回读验证，初始化 Bootstrap 的�
 - 甲（nilesthump）要求 Codex（GPT-6）同步最新提交并完成可执行任务。AI 对照 main `a786172`、团队 Issue 和各候选分支，整理[四人交付](../inventory.md)，补充[甲对乙、丙、丁的接口答复](../desktop-inventory.md)。
 - 审核发现初稿仍沿用早期的批准要求，且缺少后续交付。保留 [#28](https://github.com/MilkyChocolate/PlugWorldIM/pull/28) 的流程修订，区分已合入组件、草稿分支及其作者测试，避免重复计数。丁对 `b662f8c` 的评审只覆盖当时的差异。
 - 甲复跑 Java 组件检查，174 项通过。其他成员的候选分支测试未在本轮重跑。仓库改动限 [#9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) 的六份文档。甲确认个人分支无人依赖，授权变基、带精确租约推送并在检查通过后自行合并。最终差异与复测记录见 [#10](https://github.com/MilkyChocolate/PlugWorldIM/pull/10)，客户端运行与端到端验收 NOT_RUN。
+
+## 2026-12-13 · PW-01 会话与成员事件
+
+- 甲要求继续完成可执行的盘点。Codex（GPT-6）将原基线 `6df876f` 同步到含 [#34](https://github.com/MilkyChocolate/PlugWorldIM/pull/34) 与 [#37](https://github.com/MilkyChocolate/PlugWorldIM/pull/37) 的 `d1f9442`，更新[主线复测与分支证据](../inventory.md)。甲的改动限于 #9 的六份文档。
+- AI 复核时发现，现有到期测试检验了关闭后仍可刷新，尚需从客户端核对关闭原因和新连接绑定。临时 Java 客户端补验了到期、轮换、重新绑定、登录替换和退出，详见[十二项断言及限制](../desktop-inventory.md)。使用测试适配器时，Gateway 在用户事件中查不到撤销记录，只返回通用原因。改用正式 DDL 并显式加载真实写入器后，复测区分了登录替换和退出。Gateway 轮询结果不能证明 NATS 已送达。临时验证未计入仓库测试或桌面验收。
+- 甲保留原分工和只读范围。AI 用同群两个成员的独立版本说明按群忽略较小版本会丢更新，提出返回受影响成员标识或通知快照失效两种方案。待丙丁确认后再修改契约。
