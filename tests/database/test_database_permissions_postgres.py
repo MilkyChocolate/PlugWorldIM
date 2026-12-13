@@ -162,6 +162,36 @@ class DatabasePermissionsPostgresTest(unittest.TestCase):
         self.query("SELECT setval('user_sync_events_cursor_id_seq',999);", 'core', '42501')
         self.query('ALTER SEQUENCE user_sync_events_cursor_id_seq RESTART;', 'core', '42501')
 
+    def test_core_outbox_mapper_transactions_and_gateway_denial(self):
+        self.query(f"INSERT INTO users(user_id,username,display_name,password_hash) VALUES('{USER}','alice','Alice','synthetic-hash');", 'core')
+        params = dict(userId=roles.literal(USER), sessionId=roles.literal(SESSION),
+                      eventId=roles.literal(EVENT), reason="'LOGOUT'")
+        insert_outbox = self.mapper('core/OutboxMapper.xml', 'insertRevocation', params)
+        insert_user_event = self.mapper('core/OutboxMapper.xml', 'insertUserRevocation', params)
+        lock_pending = self.mapper('core/RevocationDeliveryMapper.xml', 'lockPending', {})
+        mark_published = self.mapper('core/RevocationDeliveryMapper.xml', 'markPublished', params)
+        counts = 'SELECT (SELECT count(*) FROM outbox_events),(SELECT count(*) FROM user_sync_events);'
+
+        self.query('BEGIN;' + insert_outbox + insert_user_event + 'ROLLBACK;', 'core')
+        self.assertEqual(self.query(counts, 'core'), '0|0')
+        self.query('BEGIN;' + insert_outbox + insert_user_event + 'COMMIT;', 'core')
+        self.assertEqual(self.query(counts, 'core'), '1|1')
+
+        pending = self.query('BEGIN;' + lock_pending + mark_published + 'ROLLBACK;', 'core')
+        self.assertIn(EVENT + '|', pending)
+        self.assertIn(SESSION, pending)
+        self.assertIn('LOGOUT', pending)
+        self.assertEqual(self.query('SELECT published_at IS NULL,attempts FROM outbox_events;', 'core'), 't|0')
+        pending = self.query('BEGIN;' + lock_pending + mark_published + 'COMMIT;', 'core')
+        self.assertIn(EVENT + '|', pending)
+        self.assertEqual(self.query('SELECT published_at IS NOT NULL,attempts FROM outbox_events;', 'core'), 't|1')
+        self.assertEqual(self.query('BEGIN;' + lock_pending + 'COMMIT;', 'core'), '')
+
+        for operation, statement in (('insertRevocation', insert_outbox), ('insertUserRevocation', insert_user_event),
+                                     ('lockPending', lock_pending), ('markPublished', mark_published)):
+            with self.subTest(operation=operation):
+                self.query(statement, 'gateway', '42501')
+
     def test_applications_cannot_ddl_ledger_roles_or_change_identity(self):
         for kind in ('core', 'gateway'):
             for statement in ('CREATE TABLE public.permission_probe(id int);', 'CREATE SCHEMA permission_probe;',
