@@ -268,3 +268,116 @@ cross-module integration. These migrations preserve foreign keys instead of
 concealing that risk. A successful DDL/SQL test does not certify the existing Java
 logout path, cross-module deadlock freedom, stable-prefix service pagination or
 revision projection. Those integrations remain NOT_RUN here.
+
+## Dedicated database identities (PW-02-B)
+
+`provision_roles.py` is the administrator entry point for PostgreSQL 16. It does
+not create databases, adopt existing objects or modify Java data sources. Use a
+new dedicated database whose owner remains the administrator. The three LOGIN
+roles are `<prefix>_migrator`, `<prefix>_core`, and `<prefix>_gateway`; the default
+prefix is `pwim_local`. Prefixes must start with `pwim_` and contain only lowercase
+letters, digits and underscores. Use a distinct prefix for each database.
+
+| Identity | Explicit authority |
+| --- | --- |
+| Migrator | Connect, create schemas and public objects; owns migration tables, indexes, identity sequence and ledger; no role or database administration |
+| Core | Connect, public schema usage, SELECT/INSERT/UPDATE/DELETE on the nine reviewed IM tables; USAGE on the user-sync identity sequence |
+| Gateway | Connect, public schema usage; SELECT only sessions(user_id, client_type, session_id, session_epoch, status, expires_at) and user_sync_events(user_id, event_type, payload, cursor_id) |
+
+Application identities have no database CREATE/TEMP, schema CREATE, DDL, role
+membership, migration-ledger access, sequence administration or grant option.
+Gateway has no password/refresh-token hash access, table-wide SELECT, business
+writes or sequence access. Column access is a database boundary, not row-level
+end-user authorization: Core must still enforce account and conversation access.
+The migrator is a privileged offline deployment identity, never an application
+connection. Database superusers and the administrative database owner remain
+trusted; this script does not attempt to restrict them.
+
+Prepare local environment inputs using [roles.env.example](roles.env.example).
+The file is a reference, not a script that automatically imports secrets. Supply
+exactly one `PWIM_<MIGRATOR|CORE|GATEWAY>_PASSWORD` or corresponding `_PASSWORD_FILE`
+for each identity during bootstrap. Files contain one password, with an optional
+trailing newline; passwords must be 16 to 1024 printable ASCII characters. No
+default password exists. Protect these files with operating-system permissions;
+do not place populated files in the repository. An administrator may use a
+protected libpq `PGPASSFILE` for its own connection. A libpq passfile has a
+different format from a one-password identity file.
+
+Deployment order, with secrets already supplied locally:
+
+```powershell
+# Administrator connection to the NEW, already-created dedicated database.
+$env:PGDATABASE = 'pwim_local'
+$env:PGUSER = '<administrator>'
+python contracts/database/provision_roles.py bootstrap --confirm-database pwim_local --role-prefix pwim_local
+# Stop immediately on any nonzero exit; do not start applications yet.
+
+# Real migration LOGIN; supply its connection secret through libpq locally.
+$env:PGUSER = 'pwim_local_migrator'
+python contracts/database/migrate.py --directory contracts/database/migrations
+
+# Restore the administrator connection secret before applying reviewed grants.
+$env:PGUSER = '<administrator>'
+python contracts/database/provision_roles.py grant --confirm-database pwim_local --role-prefix pwim_local
+```
+
+`PGDATABASE` must exactly equal `--confirm-database`; `PGSERVICE` must be unset.
+The example omits host/port and connection secrets deliberately: set them locally
+for the intended server. Commands return nonzero on rejected configuration,
+missing dependencies, unsafe roles/objects or SQL failure. The administrator must
+be a superuser. Each provisioning stage changes roles and target ACLs atomically
+under an advisory transaction lock. Passwords are converted locally into SCRAM
+verifiers and sent through psql standard input, never command-line arguments;
+SQL and raw database errors are suppressed in process output. Diagnostic output
+contains only the stage and an available SQLSTATE. Server auditing and local
+secret-file protection remain administrator responsibilities.
+
+Initial bootstrap requires an empty database with no application schemas,
+relations or functions. It creates all three roles together and marks their
+database/prefix association. Existing unmarked, partial, inherited, elevated,
+member-linked roles or roles dependent on another database are rejected. The
+same checks reject per-database role settings and explicit system-table, column
+or function grants, as well as direct ACLs on a different database. The
+mark is an administrative collision guard, not an authentication credential.
+Bootstrap can repeat before or after migration for the same managed deployment,
+including password rotation. Re-run `grant` after every migration and before
+starting applications; do not treat bootstrap alone as final authorization.
+
+Grant requires the formal nine-table schema, identity sequence and migration
+ledger to be owned by the migrator. An administrator-created schema is rejected
+rather than automatically reassigned. Unknown schemas/functions, table sets,
+owners or third-party grantees require manual review. Repeat grants remove
+existing application/PUBLIC table and column privileges, sequence and ledger
+access, plus both global and schema-scoped default grants before restoring the
+explicit allowlist. PUBLIC database/schema defaults are closed for this dedicated
+database. Future tables receive no automatic Core or Gateway grants; adding a
+table requires updating the reviewed grant set. An unrelated database or role
+must never be used as the deployment target.
+
+Run the isolated acceptance suite with a disposable PostgreSQL 16 administrator
+connection and `PWIM_TEST_POSTGRES=1`:
+
+```powershell
+powershell -NoProfile -File scripts/verify-db-permissions.ps1
+```
+
+The suite creates unique databases and roles, registers cleanup immediately, and
+removes only its generated resources. It uses separate real LOGIN connections
+and verifies both `session_user` and `current_user`; it does not simulate
+authorization using an administrator's `SET ROLE`. It executes the current
+Gateway/User/Session Mapper SQL for permissions, including Core commit/rollback,
+session replacement/rotation/revocation and identity allocation. This is SQL
+authorization evidence, not a Spring/MyBatis application integration test.
+Missing opt-in, dependencies, zero tests, skipped tests or failures return nonzero.
+The local acceptance instance uses loopback trust authentication: password-based
+authentication and production TLS/HBA configuration are **NOT_RUN**. Tests verify
+the SCRAM verifier structure and derivation separately. Production Java role
+configuration, six-service deployment and cross-module locking remain separate
+integration work. PowerShell 5.1 is the verification target; PowerShell 7 is NOT_RUN.
+
+To roll back application access, stop applications and revoke their CONNECT and
+object privileges as administrator. Do not drop populated tables or automatically
+drop roles/databases. Review dependencies, take a backup, then remove only the
+dedicated deployment resources explicitly selected by the administrator. A failed
+provisioning stage rolls back its own ACL/role changes; it never rolls back prior
+business transactions or migrations.
