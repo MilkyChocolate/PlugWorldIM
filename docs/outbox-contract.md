@@ -1,8 +1,8 @@
 # 会话撤销 Outbox 最小接口
 
-已提供撤销事件模型、单批发布逻辑和领取、标记用的 Mapper。正式表结构、鉴权写入接线、后台调度和 Gateway 消费仍待集成。
+已提供撤销事件模型、事务写入、单批发布逻辑和对应 Mapper。鉴权与发布已通过显式导入配置的隔离测试，正式入口、表结构、后台调度和 Gateway 消费仍待集成。
 
-跟踪任务：[PW-06-A #12](https://github.com/MilkyChocolate/PlugWorldIM/issues/12)。Java 接口 `core.im.SessionOutbox` 与不可变 `Revocation` 已提供；无默认实现、无 Spring Bean 注册，不会假装写入成功。乙可据此确定注入与调用位置，正式接线前须完成 Mapper 和真实事务验证。
+跟踪任务为 [PW-06-A #12](https://github.com/MilkyChocolate/PlugWorldIM/issues/12)。`TransactionalSessionOutbox` 实现 `SessionOutbox` 和鉴权的 `RevocationWriter`。`OutboxConfiguration` 注册写入器和发布事务适配器，需乙在 Core 中显式导入。详见 [Core 接线说明](../backend/java/OUTBOX.md)。
 
 ## 调用与事务
 

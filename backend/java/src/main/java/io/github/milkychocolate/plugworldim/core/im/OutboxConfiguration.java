@@ -9,6 +9,11 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 @Configuration(proxyBeanMethods = false)
 public class OutboxConfiguration {
     @Bean
+    SpringRevocationTransactions revocationTransactions(SqlSessionTemplate sessions, DataSourceTransactionManager manager) {
+        return new SpringRevocationTransactions(sessions, manager);
+    }
+
+    @Bean
     TransactionalSessionOutbox sessionOutbox(SqlSessionTemplate sessions, DataSourceTransactionManager manager) {
         return new TransactionalSessionOutbox(sessions, manager);
     }

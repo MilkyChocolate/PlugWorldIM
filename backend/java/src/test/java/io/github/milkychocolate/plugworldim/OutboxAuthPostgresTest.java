@@ -6,6 +6,12 @@ import io.github.milkychocolate.plugworldim.auth.RevocationWriter;
 import io.github.milkychocolate.plugworldim.config.Config;
 import io.github.milkychocolate.plugworldim.core.im.OutboxConfiguration;
 import io.github.milkychocolate.plugworldim.core.im.TransactionalSessionOutbox;
+import io.github.milkychocolate.plugworldim.core.im.RevocationPublisher;
+import io.github.milkychocolate.plugworldim.core.im.SpringRevocationTransactions;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.TimeoutException;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 import java.nio.file.Path;
 import java.util.List;
@@ -34,13 +40,51 @@ class OutboxAuthPostgresTest {
             db = new JdbcTemplate(context.getBean(DataSource.class));
             db.execute("CREATE TABLE users(user_id uuid PRIMARY KEY,username text UNIQUE NOT NULL,display_name text NOT NULL,password_hash text NOT NULL)");
             db.execute("CREATE TABLE sessions(user_id uuid REFERENCES users,client_type text,session_id uuid UNIQUE NOT NULL,session_epoch bigint NOT NULL CHECK(session_epoch>0),refresh_token_hash text UNIQUE,status text NOT NULL,device_id text NOT NULL,expires_at timestamptz NOT NULL,updated_at timestamptz DEFAULT now(),PRIMARY KEY(user_id,client_type))");
-            db.execute("CREATE TABLE outbox_events(event_id uuid PRIMARY KEY,aggregate_type text NOT NULL,aggregate_id uuid NOT NULL,event_type text NOT NULL,payload jsonb NOT NULL)");
+            db.execute("CREATE TABLE outbox_events(event_id uuid PRIMARY KEY,aggregate_type text NOT NULL,aggregate_id uuid NOT NULL,event_type text NOT NULL,payload jsonb NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),published_at timestamptz,attempts integer NOT NULL DEFAULT 0)");
             db.execute("CREATE TABLE user_sync_events(user_id uuid REFERENCES users,event_type text NOT NULL,payload jsonb NOT NULL,cursor_id bigserial)");
         } catch (Exception failure) { if(context!=null)context.close();pg.close();throw failure; }
     }
     @AfterAll static void stop() throws Exception { try { if(context!=null)context.close(); } finally { if(pg!=null)pg.close(); } }
     @BeforeEach void clean() { db.execute("TRUNCATE user_sync_events,outbox_events,sessions,users"); auth.register("Alice","a-secure-test-password","Alice"); }
     static String token(Map<String,Object> login) { return (String)((Map<?,?>)login.get("tokens")).get("accessToken"); }
+    // Capture the transport boundary here. Real NATS delivery is tested in tests/outbox.
+    static class CapturingTransport implements RevocationPublisher.Transport {
+        final List<String> sent = new ArrayList<>();
+        boolean failFlush;
+        public void publish(String subject, byte[] data) {
+            assertThat(subject).isEqualTo("session.revoked");
+            sent.add(new String(data, StandardCharsets.UTF_8));
+        }
+        public void flush(Duration timeout) throws TimeoutException {
+            assertThat(db.queryForObject("SELECT count(*) FROM outbox_events WHERE published_at IS NOT NULL", Integer.class)).isZero();
+            if (failFlush) throw new TimeoutException("injected transport timeout");
+        }
+    }
+    @Test void committedAuthenticationEventsArePublishedThroughSpringAdapter() throws Exception {
+        auth.login("alice","a-secure-test-password","pc");
+        var second = auth.login("alice","a-secure-test-password","pc");
+        auth.logout(token(second));
+        var transport = new CapturingTransport();
+        var publisher = new RevocationPublisher(context.getBean(SpringRevocationTransactions.class), transport);
+        assertThat(publisher.publishBatch()).isEqualTo(2);
+        assertThat(transport.sent).hasSize(2);
+        assertThat(String.join(" ",transport.sent)).contains("REPLACED","LOGOUT");
+        assertThat(db.queryForObject("SELECT count(*) FROM outbox_events WHERE published_at IS NOT NULL AND attempts=1",Integer.class)).isEqualTo(2);
+        assertThat(publisher.publishBatch()).isZero();
+    }
+    @Test void failedPublicationRetainsRevocationAndCanRetry() throws Exception {
+        var login = auth.login("alice","a-secure-test-password","pc");
+        auth.logout(token(login));
+        var transport = new CapturingTransport();
+        transport.failFlush = true;
+        var publisher = new RevocationPublisher(context.getBean(SpringRevocationTransactions.class), transport);
+        assertThatThrownBy(publisher::publishBatch).hasCauseInstanceOf(TimeoutException.class);
+        assertThat(db.queryForObject("SELECT count(*) FROM outbox_events WHERE published_at IS NULL AND attempts=0",Integer.class)).isEqualTo(1);
+        assertThatThrownBy(() -> auth.me(token(login))).isInstanceOf(ApiFailure.class);
+        transport.failFlush = false;
+        assertThat(publisher.publishBatch()).isEqualTo(1);
+        assertThat(transport.sent).hasSize(2);
+    }
     @Test void replacementAndLogoutUseProductionWriter() throws Exception {
         assertThat(context.getBean(RevocationWriter.class)).isInstanceOf(TransactionalSessionOutbox.class);
         var first = auth.login("alice","a-secure-test-password","pc");
