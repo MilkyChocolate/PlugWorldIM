@@ -1,0 +1,55 @@
+# Java 服务基础
+
+本模块使用 Java 21、Spring Boot 3.5.16、MyBatis Starter 3.0.5。一个可执行 JAR 提供 `gateway`、`core` 两种角色，采用标准 Maven 源码、测试和资源目录。
+
+当前实现包含角色装配、注册、登录、本人资料、用户名搜索、刷新凭据轮换和会话校验。Gateway 提供鉴权 HTTP 转发、WebSocket 身份绑定、心跳及数据库轮询撤销检查。文本消息转发、NATS 实时推送及完整部署仍在后续任务中。
+
+退出与替换登录必须在同一事务写入撤销事件。Core 通过 `RevocationWriter` 接入丁的 Outbox；当前尚未提供生产适配 Bean。没有该 Bean 时，这两项操作明确失败并回滚，不会假装撤销成功。初次登录、刷新及读取可以独立验证。
+
+## 构建与测试
+
+在项目根目录使用 JDK 21、Maven 3.9.15：
+
+```powershell
+mvn -B -f backend/java/pom.xml clean verify
+```
+
+自动化测试会自动启动隔离的 PostgreSQL 16.16，验证生产 Mapper、UUID/时间/JSONB 映射、并发会话、刷新轮换、回滚和最小读取权限，并运行实际 HTTP/WebSocket 请求。测试库由测试创建及关闭，不连接开发者现有数据库。第一次运行需要下载当前平台的数据库二进制；Linux 运行用户不能为 root，Docker 构建阶段已采用普通用户。
+
+集成测试使用最小测试 Schema 和测试事件适配器，不能替代丙的完整迁移/部署验收或丁的生产 Outbox/NATS 验收。HTTP/WebSocket 测试走本机明文端口，最终 Caddy HTTPS/WSS 仍需部署联调。
+
+## 运行
+
+按 `config.example.json` 创建实际配置（放在被忽略的 `private/` 目录），分别给 Gateway/Core 设置数据库账号。将数据库密码和至少 32 字节的签名材料写入独立凭据文件；相对凭据路径按配置文件所在目录解析。示例不包含可用凭据。
+
+```powershell
+$env:PWIM_CONFIG_FILE = (Resolve-Path 'private/core/config.json').Path
+$env:PWIM_LISTEN_PORT = '8080'
+java -jar backend/java/target/plugworldim-server-0.1.0-SNAPSHOT.jar core
+```
+
+另一个终端使用 Gateway 配置、不同端口和 `gateway` 参数。缺少配置、未知角色、多个角色、无效端口及不合法 JSON 将明确失败。不能把实际配置提交到 Git。
+
+`GET /__infra/health` 检查当前角色的数据库连接，连接有效返回 200/`UP`，不可用返回 503/`DOWN`。该接口不表示 NATS、数据库表结构、鉴权和消息功能已就绪。宿主机上的这些端口只用于开发；最终对外入口由 Caddy 提供 HTTPS/WSS。
+
+Docker 构建上下文为 `backend/java`，镜像使用 Java 21，默认以非 root 用户运行：
+
+```powershell
+docker build -t plugworldim-java:dev backend/java
+```
+
+Compose、数据库迁移和凭据挂载由 PW-02 提供。真实 PostgreSQL 的隔离测试已通过；完整迁移、容器构建和部署集成仍待环境到位后验证。
+
+## 后续接入约定
+
+- Core 接口放在 `core.persistence`，XML 放在 `src/main/resources/mappers/core/`；Gateway 接口放在 `gateway.persistence`，XML 放在 `mappers/gateway/`。
+- 使用显式构造器结果映射和绑定参数。UUID 经共享 TypeHandler 处理；不启用二级缓存，本地缓存范围为 `STATEMENT`。
+- Core 的 Mapper 和 `TransactionTemplate` 共用同一个 `DataSource`。业务组件通过 Spring 构造器注入；后续后台任务由 Spring 管理生命周期。
+- Gateway 只装配会话查询 Mapper；真正的禁止写入必须由 PostgreSQL 账号权限落实，不能仅凭 Java 接口声明。
+- `UserMapper` 管理注册及查询，`SessionMapper` 管理会话锁、替换、轮换和退出；`GatewaySessionMapper` 只读取会话槽与撤销原因。
+- Windows 登录请求使用 `clientType=DESKTOP`、`protocolVersion=1`、`deviceId` 和 `clientVersion`；WebSocket 信封版本为 `1.0`，先发送 `auth.bind`，收到 `auth.ack/status=bound` 后才视为已绑定。URL 不接受查询参数。
+- `RevocationWriter.enqueue(eventId,userId,sessionId,reason)` 由当前 `TransactionTemplate` 事务调用，适配器必须强制加入该事务；失败向外传播。理由限定 `LOGOUT`、`REPLACED`、`REVOKED`。后续后台发布器仍由丁维护。
+- 当前 `message.send` 在未绑定时返回拒绝，在已绑定但消息模块尚未接入时关闭连接，不返回成功 ACK。
+- 访问令牌到期仅关闭旧连接（轮询关闭码 1008、原因 AUTH_TOKEN_EXPIRED），不发送会话撤销通知；客户端可刷新后新建连接并重新绑定。主动刷新成功后也应关闭旧连接，以新令牌建立新连接；同一连接不支持再次 auth.bind。真正的 REPLACED/LOGOUT/REVOKED 通知只影响匹配的旧 sessionId，不能清除新会话。
+
+任务与交接见 [Java 工作记录](../../docs/java-work.md)。
