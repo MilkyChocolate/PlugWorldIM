@@ -1,8 +1,8 @@
 # 会话撤销 Outbox 最小接口
 
-状态：丁提供的对接草案，待乙确认调用与消费、丙确认表结构。用于解除 PW-03-E 与 PW-06 的循环等待，不代表持久化或发布已实现。
+已提供撤销事件模型、事务写入、单批发布逻辑和对应 Mapper。鉴权与发布已通过显式导入配置的隔离测试，鉴权测试使用仓库正式 DDL；正式入口、后台调度和 Gateway 消费仍待集成。
 
-跟踪任务：[PW-06-A #12](https://github.com/MilkyChocolate/PlugWorldIM/issues/12)。Java 接口 `core.im.SessionOutbox` 与不可变 `Revocation` 已提供；无默认实现、无 Spring Bean 注册，不会假装写入成功。乙可据此确定注入与调用位置，正式接线前须完成 Mapper 和真实事务验证。
+跟踪任务为 [PW-06-A #12](https://github.com/MilkyChocolate/PlugWorldIM/issues/12)。`TransactionalSessionOutbox` 实现 `SessionOutbox` 和鉴权的 `RevocationWriter`。`OutboxConfiguration` 注册写入器和发布事务适配器，需乙在 Core 中显式导入。详见 [Core 接线说明](../backend/java/OUTBOX.md)。
 
 ## 调用与事务
 
@@ -39,11 +39,28 @@ flush 成功后才更新 published_at；超时必须回滚标记并保留待重�
 
 - 乙（#4、#7）：事务注入方式、未开启事务时的拒绝方式、两次写入失败如何触发外层回滚。
 - 乙（#5）：subject、JSON 字段、重复事件与旧连接清理，通知丢失时 Core 权限复查。
-- 丙（PW-02）：上述字段、默认值、外键、唯一约束、JSONB 与 UUID 映射、索引、事件清理策略。
+- 丙（PW-02）：正式 DDL 已用于鉴权集成测试；事件清理策略及生产权限仍待对齐。
 - 乙（#3）：后台发布任务的生命周期和错误暴露方式；丁不修改公共装配入口。
 
-## 必须运行的验收
+## 单批发布和重试
 
-真实 PostgreSQL：正常提交同时保存会话状态与两条事件；分别注入两次插入失败，验证所有写入回滚；事务外调用明确失败。真实 NATS：成功发布、超时回滚、恢复重试、重复消费、并行 worker；关闭时不泄漏任务。以上均 NOT_RUN。
+`RevocationPublisher.publishBatch()` 返回本次已提交的发布标记数。空批返回 0，不发起 flush。仅领取 `aggregate_type=session` 且 `event_type=session.revoked` 的未发布行，其他事件由各自的发布器处理。
 
-接口与事件模型可以先独立编译。数据库、MyBatis、NATS 未接入前不关闭本任务，也不以替身测试宣称持久化通过。
+- Core 提供 `Transactions`，在独立的短事务中用同一数据源执行整个回调，提交成功后才返回。不得在会话写入事务中直接发通知。
+- `Transport` 需将 publish、flush 委托给同一 NATS 连接，保留超时、中断和连接异常。每批发完后等待一次 flush，超时 2 秒。调用方负责调度、重试间隔和连接生命周期。
+- Mapper 按白名单校验 JSONB 的两个字段，要求 sessionId 与 aggregate_id 一致。非法行导致整批在发送前失败。需凭 event_id 检查并修复错误记录，否则后续轮询会再次选中它。日志不要输出 payload。
+- 标记仅更新未发布的对应撤销记录，每条必须影响一行。整批回滚也会撤销 attempts 增量，因此该列不统计已回滚的失败次数。正式字段语义待 #19 确认。
+
+## 隔离验证
+
+使用 JDK 21+、Maven 3.9 和本机 NATS Server 可执行文件。在仓库根目录执行以下命令，把参数替换为可执行文件的绝对路径。
+
+```powershell
+mvn -B -f tests/outbox/pom.xml "-Dnats.server=C:/tools/nats-server.exe" test
+```
+
+测试工程独立解析测试依赖，直接编译发布器和 Mapper 并加载对应的 XML，不需要已有数据库或 NATS 服务。测试启动临时 PostgreSQL 16 和回环地址上的 NATS Server，退出时关闭二者。验证两笔重叠事务领取 32+1 条记录、确认丢失后的重复投递、标记失败后的整批回滚、非法载荷拦截、线程中断及连接关闭后的补发。确认丢失用真实 flush 成功后注入超时异常的方式复现。
+
+## 仍需验证的集成路径
+
+`OutboxAuthPostgresTest` 已使用仓库两份正式 DDL 验证退出、替换、任一事件插入失败的回滚，以及发布失败保留撤销状态和补发。此组捕获传输边界，不连接 NATS；独立 NATS 测试使用最小表和生产事务适配器。迁移执行器及生产权限未由本组测试覆盖。完成 Core 和 Gateway 接线后，仍需验证真实网络超时、进程重启恢复、重复消费幂等及后台任务关闭，不能据此判定整条生产链路已通过。
