@@ -26,6 +26,7 @@ PW-01 中各人准备清单不代表已开展实现。材料到位后全员复�
 | 2026-12-12 / PR 流程与 main 保护 | 丙 / 作者自查（GPT 辅助） | 负责人确认作者自查后自行合并，取消他人批准门槛；删除保护方案文档 | 不改已有任务 | 本分支尚未推送 | 基于 503bf6c 追加修订 | [保护实际回读](bootstrap-validation.md) | main 保护已启用，必需批准 0，PR/CI/同步/管理员约束保留 |
 | 2026-12-12 / PW-01 初检 | 甲（nilesthump） / 丁核对 SDK | 甲核对桌面、锁文件、资源和接口，丁[记录对接问题](ding-sdk-review.md) | [#9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) | [#10](https://github.com/MilkyChocolate/PlugWorldIM/pull/10) | 初稿 `b662f8c` | [原检查](https://github.com/MilkyChocolate/PlugWorldIM/actions/runs/48965040520) | 初稿获丁批准，后续修改另行自查 |
 | 2026-12-13 / PW-01 汇总 | 甲 / GPT 辅助作者自查 | 汇入乙、丙、丁的首轮证据，答复[客户端接口](desktop-inventory.md) | [#9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) | [#10](https://github.com/MilkyChocolate/PlugWorldIM/pull/10) | MilkyChocolate/PlugWorldIM 的 `docs/pw-01-desktop-sdk-inventory`，基线 `a786172`，最终提交见 PR | [174 项复测及缺项](inventory.md) | 起始工作区干净。只改[声明的六份文档](tasks.md)，待许可与独立构建验证 |
+| 2026-12-13 / PW-01 会话复测 | 甲 / GPT 辅助作者自查 | 复测 #33，记录到期与重连规则，提出成员版本问题 | [#9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) | [#10](https://github.com/MilkyChocolate/PlugWorldIM/pull/10) 已合入 `e72bf19`，后续 PR 见 #9 | MilkyChocolate/PlugWorldIM 的 `docs/pw-01-session-sync-handoff`，基线 `6df876f` | [构建与测试](inventory.md)、[客户端核对](desktop-inventory.md) | 起始工作区干净。仅更新六份文档。待丙丁确认成员事件语义，客户端许可和全工程验证仍有缺项 |
 
 初始化记录为当时状态。[#28](https://github.com/MilkyChocolate/PlugWorldIM/pull/28) 已合入流程修订，较早的独立批准门槛已被更新。
 

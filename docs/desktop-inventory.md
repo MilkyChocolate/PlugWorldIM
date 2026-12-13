@@ -27,18 +27,53 @@
 | 第三方依赖 | 桌面 npm 非根条目中 MIT 9 个、Apache-2.0 1 个、Apache-2.0 OR MIT 13 个。SDK 的 1 个为 Apache-2.0 | 锁文件只提供元数据。甲核对实际分发的依赖、许可原文和 NOTICE，含 Rust、原生插件和安装工具。尚未完成逐组件审查 |
 | 图像与字体 | 核到 3 个图片条目，其中 2 个匹配安装图标配置。组件目录未见常见字体文件 | 未核实权属或署名。甲取得图标与界面素材授权，或换用可证明权属的资源。另查 CSS 与运行时字体依赖 |
 
+### 本机 Windows 构建条件 · 2026-12-13
+
+以下检查仅反映甲的 Windows x64 环境。未运行候选源码，未安装或切换系统工具链。
+
+| 依赖 | 检查及结论 |
+| --- | --- |
+| Node 与 npm | `node.exe --version` 为 24.16.0，`npm.cmd --version` 为 11.13.0。计划使用的 Node 22 未验证，不能据此推断锁文件可复现 |
+| Rust MSVC | `Get-Command` 在当前 PATH 未找到 `rustc.exe`、`cargo.exe` 或 `rustup.exe`。需先提供可用的 Windows x64 MSVC Rust 工具链并核对版本，再验证 Cargo 锁文件 |
+| MSVC 与 Windows SDK | 用 `vswhere` 定位 x64 编译器 19.52.37029.0。检测到 SDK 10.0.22621.0 和 10.0.26100.0 的头文件与 x64 库。使用后者在临时目录运行 `cl /nologo /W4 /WX /MT check.cpp /link /MACHINE:X64 kernel32.lib`，编译链接退出 0。最小程序检查 64 位指针和 `GetCurrentProcessId()`，运行退出 0 |
+| WebView2 | EdgeUpdate 注册信息显示运行时 158.0.4370.61。窗口创建、离线资源加载和安装版启动 NOT_RUN |
+
 ## 甲的接口确认 · 2026-12-13
 
 甲按下列约定规划桌面和 SDK。确认范围限客户端的输入、判定与失败处理，实际接线、SQLite 事务和[六场景验收](acceptance.md)均为 NOT_RUN。
 
 ### 乙 · 桌面鉴权和旧会话
 
-已核对 [#2](https://github.com/MilkyChocolate/PlugWorldIM/issues/2) 与 [#29 的候选实现](https://github.com/MilkyChocolate/PlugWorldIM/tree/6773683c6730267199bbef761948e33bbd67806a/backend/java)。甲接受以下字段和版本约定。
+按 [#2](https://github.com/MilkyChocolate/PlugWorldIM/issues/2) 和已合入的 [#33](https://github.com/MilkyChocolate/PlugWorldIM/pull/33) 复核。甲确认以下字段与重连行为，依据为[服务说明](../backend/java/README.md)和 [Gateway](../backend/java/src/main/java/io/github/milkychocolate/plugworldim/gateway/Gateway.java)。
 
 - 通过 POST `/v1/auth/{register,login,refresh/native,logout}` 注册、登录、刷新和退出。注册传 `username`、`password`、`displayName`，HTTP 201 时读取 `user`。用 HTTPS Bearer 调用 GET `/v1/users/me` 读取 `user`、GET `/v1/users/search` 读取 `users`。搜索只带一个 `username` 查询参数，失败不显示为空结果。
 - HTTPS 登录和原生刷新均发送字符串 `protocolVersion="1"`、`clientType="DESKTOP"`、`deviceId`、`clientVersion`。登录另传 `username`、`password`，刷新另传 `refreshToken`。按 `session`、`tokens`、`replacedExistingSession` 读取结果。刷新凭据只进 Windows 安全存储，按账号串行刷新，轮换成功后替换旧凭据。退出成功为 HTTP 204。
 - WSS 使用 `protocolVersion="1.0"`、`type`、UUID `requestId`、`payload` 四字段。连接 URL 不带查询参数。`auth.bind` 的 payload 仅传 `accessToken`。只在对应的 `auth.ack` 为 `bound` 且用户、会话、客户端类型和 `sessionEpoch` 均匹配后发送业务帧。断开重连使用新连接重新绑定。
-- 过期时尝试刷新。刷新凭据被撤销、会话版本过旧或收到当前会话的撤销通知时，停止旧连接重试并提示重新登录。只有明确的 `REPLACED` 才提示已被新登录替换，`LOGOUT`、`REVOKED` 分开处理。旧会话的迟到通知不得清除新会话。待乙确认刷新后的换连接时机和过期时无撤销记录的提示语义。#29 对已绑定的消息发送尚未接入成功回执，断开不能视为发送成功。
+
+| 输入或状态 | 桌面处理 |
+| --- | --- |
+| HTTP 401、拒绝回执或轮询关闭（`1008`）明确给出 `AUTH_TOKEN_EXPIRED` | 按当前账号串行刷新，无需等待特定关闭码。主动刷新与过期刷新成功后都要停用旧连接，新建连接并绑定新令牌。同一连接重复绑定会被拒绝 |
+| 普通断线、心跳校验后直接断开，或只有关闭码而无明确原因 | 不据此提示登录被替换，不清除刷新凭据。重连后先核对账号和绑定结果，再恢复业务。尚无成功 ACK 的请求不能标记成功 |
+| 当前会话收到 `session.revoked` | 从绑定连接确认账号，核对通知中的 `sessionId` 和 `reason`。只在 `REPLACED` 时提示新登录替换。对 `LOGOUT`、`REVOKED` 分别处理退出与失效 |
+| 当前凭据返回 `AUTH_REFRESH_REVOKED`、`AUTH_SESSION_REVOKED` 或 `AUTH_SESSION_EPOCH_STALE` | 停止旧会话重试并提示重新登录，无需等待撤销通知。已被轮换的旧凭据返回错误时不能覆盖新凭据 |
+| 旧连接迟到的关闭、绑定响应或撤销 | 仅当前连接的回调可改变连接状态。处理撤销时另行匹配当前会话，不能清除其他账号或新 `sessionId` 的凭据 |
+
+甲在 `6df876f` 的无私有输入检出中，用 JDK 21.0.13.1 的临时客户端复用 [AuthPostgresTest](../backend/java/src/test/java/io/github/milkychocolate/plugworldim/AuthPostgresTest.java) 的隔离服务和数据库。以下 12 项断言全部通过，退出 0。它们独立于仓库的 48 项 Maven 测试，临时程序未纳入构建。
+
+1. 令测试访问令牌有效期为 5 秒，通过本机 HTTP 注册、登录，打开 WebSocket。检查首次绑定响应的请求 ID、用户、会话、类型和版本。
+2. 等待到期，下一条通知直接是 `1008 / AUTH_TOKEN_EXPIRED`，此前没有撤销帧。
+3. 带过期令牌查询 `/v1/users/me`，核对 HTTP 401 和 `error.code=AUTH_TOKEN_EXPIRED`。
+4. 用过期令牌绑定新连接，收到 `rejected / AUTH_TOKEN_EXPIRED` 后连接关闭。
+5. 通过原生刷新接口轮换凭据，核对会话不变、刷新凭据已变。
+6. 再次提交旧刷新凭据，核对 HTTP 401 和 `error.code=AUTH_REFRESH_REVOKED`。
+7. 在新连接绑定新令牌，核对响应仍对应当前会话。
+8. 发送 `ping`，收到相同请求 ID 的 `pong`。
+9. 在该连接再次绑定，收到 `rejected / VALIDATION_FAILED` 后连接关闭。
+10. 重新建立连接，再从另一设备标识登录同一账号，核对 `replacedExistingSession=true`、会话 ID 变化及新连接绑定成功。
+11. 在新连接绑定后读取旧连接的 `session.revoked`，核对旧会话 ID、`REVOKED` 和随后的关闭。新连接仍能正常收发心跳。
+12. 用新会话退出，核对 HTTP 204 且响应体为空。新连接收到对应会话 ID 和 `REVOKED` 后关闭。
+
+测试适配器把撤销记录写入 `test_revocations`，[Gateway 查询](../backend/java/src/main/resources/mappers/gateway/GatewaySessionMapper.xml)从 `user_sync_events` 读取原因。此时查不到具体原因，两次通知均为兜底值 `REVOKED`。生产链路仍需验证 `REPLACED` 与 `LOGOUT`。实际传输使用回环 HTTP/WS。Windows 安全存储、桌面提示、账号切换竞态、Caddy TLS 及真实业务帧联调仍为 NOT_RUN。
 
 ### 丁 · SDK 对接答复
 
@@ -57,6 +92,17 @@
 甲接受 [#23](https://github.com/MilkyChocolate/PlugWorldIM/issues/23) 的双向唯一私聊要求。对 [#24](https://github.com/MilkyChocolate/PlugWorldIM/issues/24) 建群和 [#25](https://github.com/MilkyChocolate/PlugWorldIM/issues/25) 加人，同一操作重试保留原请求标识与目标，使用首次回执，冲突不显示为成功。甲按 `GET /v1/conversations` 的 `requestId`、`limit`、`hasMore` 和组合游标 `afterConversationId`、`afterMemberUserId` 对接。两项游标成对使用，快照进度与用户增量、历史补拉分开维护。
 
 待丙提供字段、目标规范化、冲突错误码、成员权限、快照排序及跨页样例。先按 AT-01 核对非成员 HTTP 403 和 WSS 均拒绝为 `AUTHORIZATION_DENIED`，无消息写入。再按 AT-02 邀请入群并核对私聊、发送者和顺序。
+
+### 丙、丁 · 事件版本与成员标识待确认
+
+按 [#34 的候选约定](https://github.com/MilkyChocolate/PlugWorldIM/blob/a4724518bd7cb7a8d1e328e5485c3f778b1d9ee4/contracts/database/README.md#L236-L248)，甲接受按账号和事件种类隔离版本。好友变更的 `subjectId` 指私聊会话，普通会话变更指对应会话。即使两者 UUID 相同也分别比较 `revision`。同一事件按账号和 `eventId` 去重，重放无变化不产生新版本。
+
+**成员事件缺少区分成员的字段。** 草案按会话与成员分别维护版本，[用户增量响应](sync.md)只列出 `eventId`、`cursor`、`kind`、`subjectId` 和 `revision`。例如同一群内 B 的版本 5 先到，C 的版本 1 后到，若只按群比较就会错丢 C 的更新。`eventId` 可区分不同事件并识别同一事件的重投，但不能指明变更的是哪名成员。
+
+- 建议丙和丁确认 `membership.changed` 在授权范围内携带受影响成员的 `userId`，并明确响应字段位置。客户端按当前账号、事件种类、会话和受影响成员比较版本。接收账号不能代替受影响成员。
+- 若响应只允许通知快照失效，需约定重新拉取可见成员快照的时机及失败恢复。客户端不能据此直接更新某个成员。在语义未确认时，遇到无法应用的事件应明确失败并保留原进度。
+
+联调时需覆盖同群不同成员版本交错、不同事件种类共用会话 ID、重复事件、缺少成员标识和切换账号。以上为甲的接入建议，未修改丙的生产逻辑或丁的同步契约，运行验证 NOT_RUN。
 
 ## 2026-12-12 初检与复查
 
