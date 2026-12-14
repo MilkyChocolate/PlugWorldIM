@@ -1,6 +1,6 @@
 # PW-01 · 桌面与协议 SDK 核验
 
-2026-12-12 初检，2026-12-13 更新 · 甲（nilesthump） · [总任务 #9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) · 丁已[核对 SDK 盘点](ding-sdk-review.md)。
+2026-12-12 初检，2026-12-14 更新 · 甲（nilesthump） · [总任务 #9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) · 丁已[核对 SDK 盘点](ding-sdk-review.md)。
 
 **只读盘点完成，导入与独立构建 BLOCKED。** 本项目基线 `0ddf8d4` 的 18 个索引文件中没有客户端、产品清单或锁文件。下列内容是对候选材料的静态核对。桌面和 SDK 的编译、测试及安装为 NOT_RUN，客户端测试数为 0。主线 Java 组件的复测见[全组汇总](inventory.md)。
 
@@ -75,7 +75,7 @@
 
 此前在 `6df876f` 使用测试适配器时，记录写入 `test_revocations`，[Gateway 查询](../backend/java/src/main/resources/mappers/gateway/GatewaySessionMapper.xml)从 `user_sync_events` 读取不到原因，两次通知均为兜底值 `REVOKED`。换用真实写入器后，Gateway 轮询可从用户事件中读到具体原因。若通知重复到达，已处理会话不得重复清理或影响其他会话。
 
-本轮实际传输使用回环 HTTP/WS。默认 Core 入口、NATS 推送、Windows 安全存储、桌面提示、账号切换竞态和 Caddy TLS 联调仍为 NOT_RUN。
+2026-12-14，甲在 [#38 初测候选 `b2f4566`](https://github.com/MilkyChocolate/PlugWorldIM/commit/b2f4566cb0dff51ec07171b61a3a9985a01dbea8) 和合并后的 main `88d25bd` 上移除临时程序对 `OutboxConfiguration` 的显式导入，核对默认 Core 确实加载 `TransactionalSessionOutbox`，以上 12 项再次通过。各轮均使用回环 HTTP/WS，未经过 NATS 或 Caddy。Windows 安全存储、界面提示、实际账号切换及 HTTPS/WSS 联调仍为 NOT_RUN。
 
 ### 丁 · SDK 对接答复
 
@@ -89,22 +89,51 @@
 | 会话页与精度 | POST `/v1/sync/conversation`，按账号和会话独立维护连续 `seq`。首次 `afterSeq=0`，下一页取已提交末序号。对 `seq`、`afterSeq`、`revision`、`sessionEpoch` 做无损整数编解码，不经过 JavaScript Number 舍入。往返验证至少覆盖 9007199254740993 和 9223372036854775807，线路上保留 JSON 整数类型 |
 | 两种分页共同要求 | Bearer 鉴权。核对当前账号、请求类型对应的响应类型、`requestId` 及适用的会话 ID。每页最多 100 条，按 `hasMore` 拉到终止页。整页数据与相应进度同一 SQLite 事务提交。关联失败、未知事件、序号缺口、服务或写入错误均显式失败，不推进进度。重复页不重复落库。AT-06 重连后连续补齐三条，AT-03 切换账号不串读 |
 
-### 丙 · HTTP 与成员快照
+### 好友与私聊 · 甲对 #23 的答复
 
-甲接受 [#23](https://github.com/MilkyChocolate/PlugWorldIM/issues/23) 的双向唯一私聊要求。对 [#24](https://github.com/MilkyChocolate/PlugWorldIM/issues/24) 建群和 [#25](https://github.com/MilkyChocolate/PlugWorldIM/issues/25) 加人，同一操作重试保留原请求标识与目标，使用首次回执，冲突不显示为成功。甲按 `GET /v1/conversations` 的 `requestId`、`limit`、`hasMore` 和组合游标 `afterConversationId`、`afterMemberUserId` 对接。两项游标成对使用，快照进度与用户增量、历史补拉分开维护。
+甲已在 [#23](https://github.com/MilkyChocolate/PlugWorldIM/issues/23#issuecomment-7688725010) 确认客户端所需字段。以下是对[丙的提案](https://github.com/MilkyChocolate/PlugWorldIM/issues/23#issuecomment-7677343574)的接入意见。候选 [#42](https://github.com/MilkyChocolate/PlugWorldIM/pull/42) 交付好友事务核心，HTTP 路由与桌面联调仍为 NOT_RUN。
 
-待丙提供字段、目标规范化、冲突错误码、成员权限、快照排序及跨页样例。先按 AT-01 核对非成员 HTTP 403 和 WSS 均拒绝为 `AUTHORIZATION_DENIED`，无消息写入。再按 AT-02 邀请入群并核对私聊、发送者和顺序。
+| 请求或状态 | 甲侧处理 |
+| --- | --- |
+| GET `/v1/friends` | 只接收当前账号的全量列表，按 `username` 固定顺序、再按 `userId` 排序。每项读取 `user.userId`、`user.username`、`user.displayName` 及下述两个 ID。首版可不分页，不允许截断后冒充全量。只有完整成功响应可以替换缓存 |
+| 好友标识 | `friendshipId` 可作为 `directConversationId` 的别名。两者在列表和回执中必须相同，客户端无需独立好友 UUID |
+| PUT `/v1/friends/{friendUserId}` | 身份取自 Bearer，目标在路径中，无查询参数和请求体。校验 `normalizedPair.lowUserId/highUserId` 和 `memberUserIds` 均对应本人及目标两名不同用户。201 且 `created=true` 表示新建好友关系，允许复用已有合法 DIRECT。重放为 200 且 `created=false`，会话不变。回执丢失只对同账号、原目标重试 |
+| 错误 | 400 / `VALIDATION_FAILED`、422 / `FRIEND_SELF_NOT_ALLOWED`、404 / `USER_NOT_FOUND` 和 409 / `FRIENDSHIP_STATE_CONFLICT` 分开处理。500、回执错配或读取失败显式报错，不能当作成功或空列表 |
 
-### 丙、丁 · 事件版本与成员标识待确认
+首次 DIRECT 接受双方各收到 `friend.changed` 和 `conversation.changed`。前者触发完整好友列表刷新，后者触发可见会话快照刷新。只要能恢复该 DIRECT 的两名成员，就不要求额外产生 `membership.changed`。即使 `limit=1` 使两事件分属不同页，每页也能独立处理，不等待配对。可合并同页重复的快照请求，整页所需快照未拉齐时不提交该页。
 
-按 [#34 合入的事件提案](https://github.com/MilkyChocolate/PlugWorldIM/blob/a4724518bd7cb7a8d1e328e5485c3f778b1d9ee4/contracts/database/README.md#L236-L248)，甲接受按账号和事件种类隔离版本。好友变更的 `subjectId` 指私聊会话，普通会话变更指对应会话。即使两者 UUID 相同也分别比较 `revision`。同一事件按账号和 `eventId` 去重，重放无变化不产生新版本。
+### 群操作与成员快照
 
-**成员事件缺少区分成员的字段。** 草案按会话与成员分别维护版本，[用户增量响应](sync.md)只列出 `eventId`、`cursor`、`kind`、`subjectId` 和 `revision`。例如同一群内 B 的版本 5 先到，C 的版本 1 后到，若只按群比较就会错丢 C 的更新。`eventId` 可区分不同事件并识别同一事件的重投，但不能指明变更的是哪名成员。
+对 [#24](https://github.com/MilkyChocolate/PlugWorldIM/issues/24) 建群和 [#25](https://github.com/MilkyChocolate/PlugWorldIM/issues/25) 加人，同一操作重试保留原请求标识与目标，使用首次回执，冲突不显示为成功。甲按 `GET /v1/conversations` 的 `requestId`、`limit`、`hasMore` 和组合游标 `afterConversationId`、`afterMemberUserId` 对接。两项游标成对使用，快照进度与用户增量、历史补拉分开维护。
 
-- 建议丙和丁确认 `membership.changed` 在授权范围内携带受影响成员的 `userId`，并明确响应字段位置。客户端按当前账号、事件种类、会话和受影响成员比较版本。接收账号不能代替受影响成员。
-- 若响应只允许通知快照失效，需约定重新拉取可见成员快照的时机及失败恢复。客户端不能据此直接更新某个成员。在语义未确认时，遇到无法应用的事件应明确失败并保留原进度。
+群操作待丙提供字段、目标规范化、冲突错误码、成员权限、快照排序及跨页样例。先按 AT-01 核对非成员 HTTP 403 和 WSS 均拒绝为 `AUTHORIZATION_DENIED`，无消息写入。再按 AT-02 邀请入群并核对私聊、发送者和顺序。
 
-联调时需覆盖同群不同成员版本交错、不同事件种类共用会话 ID、重复事件、缺少成员标识和切换账号。以上为甲的接入建议，未修改丙的生产逻辑或丁的同步契约，运行验证 NOT_RUN。
+### 成员版本 · 甲对 #19 和 #24 的答复
+
+甲已在 [#19](https://github.com/MilkyChocolate/PlugWorldIM/issues/19#issuecomment-7688727990) 和 [#24](https://github.com/MilkyChocolate/PlugWorldIM/issues/24#issuecomment-7688741673) 确认对象键。[数据库提案](../contracts/database/README.md)按会话和成员分别维护版本，[同步响应](sync.md)仍只有五个事件字段。建议丙保留业务载荷中的受影响成员 `userId`，由丁在授权范围内将其投影到 `events[i].userId`，与 `subjectId` 同级。以下为单个事件的字段示例，游标仅示意，最终响应位置待丁确认。
+
+```json
+{
+  "eventId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  "cursor": "opaque-cursor",
+  "kind": "membership.changed",
+  "subjectId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  "userId": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  "revision": 1
+}
+```
+
+1. 用户增量以本次 HTTPS Bearer 对应的账号为准，无需预先绑定 WebSocket。按账号和 `eventId` 去重。好友事件的 `subjectId` 是 `directConversationId`，会话事件的是 `conversationId`。按账号、`kind` 和 `subjectId` 分别比较版本，即使同指一条私聊也互不覆盖。
+2. 成员事件以会话为 `subjectId`，还需受影响成员的 `userId`，不能用接收账号代替。首次收到或 `revision` 严格增大时刷新可见成员快照，相同或更旧的版本不覆盖已有状态。同群 B 的版本 5 不阻止 C 的版本 1。仅凭标识不推断加入或退出。
+3. 成员标识缺失或非法时明确拒绝整页。若改为纯快照失效通知，需要先确定该语义。不能自行降级。快照不完整、账号切换或写库失败均保留已提交的用户游标，条件恢复后从原游标重拉。写入时再次核对账号，把本页数据、版本、去重记录和进度在同一事务提交。
+
+**临时契约实验。** 甲使用 Python 3.13.14 和 SQLite 3.50.4 验证以下 11 个用例，全部通过，退出 0。实验用临时库与构造事件，只模拟快照可用或失败，未执行实际 SDK、HTTP 快照请求或同步服务。
+
+| 范围 | 输入与检查 |
+| --- | --- |
+| 对象隔离与去重（5） | 同群 B@5 和 C@1 都保留，B@2 不覆盖 B@5，同事件重投仅记一次，跨会话版本独立，跨账号去重和版本独立 |
+| 分页和失败（5） | 同一 DIRECT 两种事件分两页分别提交，缺成员标识回滚，切换账号拒绝，快照失败后整页重试成功，进度表写入触发 SQLite 错误时数据、版本和去重记录一起回滚 |
+| 整数精度（1） | `9007199254740993` 和 `9223372036854775807` 经 JSON 和 SQLite 往返无损，JavaScript 端仍待验证 |
 
 ## 2026-12-12 初检与复查
 

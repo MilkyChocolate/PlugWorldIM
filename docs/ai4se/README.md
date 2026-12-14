@@ -2,6 +2,8 @@
 
 记录真实 AI 使用和人工责任，不以 AI 输出代替功能验证。每阶段至少关联一条本项目真实提交；尚无提交时写“待提交”，不得捏造 SHA。未开展阶段保持 NOT_RUN，完成前补齐提交和验证证据。
 
+以下表格记录初始化时的状态。当前进展见[盘点](../inventory.md)、[乙的鉴权证据](yi/authentication.md)、[丙的五阶段证据](bing/README.md)及下方按日期追加的甲侧记录。
+
 | 阶段 | 当前状态 | 实际产物 / 待补证据 |
 | --- | --- | --- |
 | 需求 | IN_PROGRESS | e93ad963e910b35f22cb0c3099ef04c927b9c657：[范围](../scope.md)、本地来源配置、保留 Issues 与远端审批边界 |
@@ -64,3 +66,9 @@ main 保护已通过真实 API 写入和回读验证，初始化 Bootstrap 的�
 - 甲要求继续完成可执行的盘点。Codex（GPT-6）将原基线 `6df876f` 同步到含 [#34](https://github.com/MilkyChocolate/PlugWorldIM/pull/34) 与 [#37](https://github.com/MilkyChocolate/PlugWorldIM/pull/37) 的 `d1f9442`，更新[主线复测与分支证据](../inventory.md)。甲的改动限于 #9 的六份文档。
 - AI 复核时发现，现有到期测试检验了关闭后仍可刷新，尚需从客户端核对关闭原因和新连接绑定。临时 Java 客户端补验了到期、轮换、重新绑定、登录替换和退出，详见[十二项断言及限制](../desktop-inventory.md)。使用测试适配器时，Gateway 在用户事件中查不到撤销记录，只返回通用原因。改用正式 DDL 并显式加载真实写入器后，复测区分了登录替换和退出。Gateway 轮询结果不能证明 NATS 已送达。临时验证未计入仓库测试或桌面验收。
 - 甲保留原分工和只读范围。AI 用同群两个成员的独立版本说明按群忽略较小版本会丢更新，提出返回受影响成员标识或通知快照失效两种方案。待丙丁确认后再修改契约。
+
+## 2026-12-14 · PW-01 好友与成员事件
+
+- 甲要求完成当前可执行任务，授权在 [#19](https://github.com/MilkyChocolate/PlugWorldIM/issues/19#issuecomment-7688727990)、[#23](https://github.com/MilkyChocolate/PlugWorldIM/issues/23#issuecomment-7688725010)、[#24](https://github.com/MilkyChocolate/PlugWorldIM/issues/24#issuecomment-7688741673) 回复客户端意见并经 PR 更新 #9。Codex（GPT-6）先核对 `5c54d61` 和两个候选，在 #38 合入后同步到 `88d25bd`，保留原模块分工。
+- 采用 `friendshipId` 为私聊 ID 别名的提案。AI 用单条分页检查“等待两个通知同时出现”的风险，建议按事件种类独立恢复快照。甲侧明确成员版本按账号、种类、会话和受影响成员分别比较，保留丁对同步响应字段的确认权。
+- [11 项临时 SQLite 实验](../desktop-inventory.md)用于检验消费规则和失败回滚。甲复测 [#38](https://github.com/MilkyChocolate/PlugWorldIM/pull/38) 的默认装配与 [#42](https://github.com/MilkyChocolate/PlugWorldIM/pull/42) 的事务核心，分别记录结果。部署验证发现临时目录嵌套、固定镜像拉取和数据库诊断语言问题，处置和限制见[复测记录](../inventory.md)。以上证据均不替代真实桌面联调。

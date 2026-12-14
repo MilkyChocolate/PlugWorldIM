@@ -1,17 +1,36 @@
 # PW-01 盘点汇总
 
-**2026-12-13 · [#9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) · BLOCKED**。甲已汇入四人的首轮材料。main `d1f9442` 包含 Java 鉴权服务、两版正式迁移、会话撤销写入器与单批发布组件。完整服务、桌面和安装包尚不能独立部署。
+**2026-12-14 · [#9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) · BLOCKED**。main `88d25bd` 已包含 Java 鉴权、会话撤销组件、正式迁移、数据库权限和部署配置。甲已验证隔离基础设施，在主线确认默认 Core 装配，并在 #42 候选复核好友事务。完整产品与桌面尚未验收。
 
 ## 已收到的证据
 
 | 负责人及目标 | 已核对的交付 | 未完成的工作与验证边界 |
 | --- | --- | --- |
-| 甲 · `clients/desktop`、`clients/shared/protocol-sdk` | [桌面与 SDK 清单及对接答复](desktop-inventory.md)覆盖依赖、资源、鉴权、回执和分页。已核对丁的 [SDK 问题清单](ding-sdk-review.md) | 候选材料仅静态核对。代码与素材分发依据未齐，尚无本项目客户端工程。独立构建、账号隔离、离线重开及安装 NOT_RUN |
-| 乙 · [#2](https://github.com/MilkyChocolate/PlugWorldIM/issues/2) Java、Gateway 与鉴权 | [#33](https://github.com/MilkyChocolate/PlugWorldIM/pull/33) 已合入。甲在隔离环境核对到期、重连、登录替换和退出。乙在 [#38](https://github.com/MilkyChocolate/PlugWorldIM/pull/38) 的 `b2f4566` 报告默认 Core 接入写入器后 66 项通过 | #38 尚未合入本次基线。甲验证时显式加载写入器。正式库角色、生产调度、容器及 Caddy 链路仍待联调 |
-| 丙 · [#16](https://github.com/MilkyChocolate/PlugWorldIM/issues/16) 数据、部署与 HTTP | [#34](https://github.com/MilkyChocolate/PlugWorldIM/pull/34) 已合入两版九表迁移和执行器。丙在 `40c85a4` [复测](https://github.com/MilkyChocolate/PlugWorldIM/issues/19#issuecomment-7672161830) 16 项离线、18 项 PostgreSQL 机制、22 项正式 Schema 测试通过，覆盖重入、升级和受控回退。[Draft #36](https://github.com/MilkyChocolate/PlugWorldIM/pull/36) 另报告 19 项权限测试通过 | 甲用正式 DDL 复测鉴权，未复跑迁移执行器或 #36。生产权限、六服务和 TLS 未验。好友与群接口及样例待确认 |
+| 甲 · `clients/desktop`、`clients/shared/protocol-sdk` | [桌面与 SDK 清单及对接答复](desktop-inventory.md)覆盖依赖、资源、鉴权、回执和分页。已核对丁的 [SDK 问题清单](ding-sdk-review.md)，并答复[好友回执](https://github.com/MilkyChocolate/PlugWorldIM/issues/23#issuecomment-7688725010)、[成员标识](https://github.com/MilkyChocolate/PlugWorldIM/issues/19#issuecomment-7688727990)和[失败恢复](https://github.com/MilkyChocolate/PlugWorldIM/issues/24#issuecomment-7688741673) | 候选材料仅静态核对。代码与素材分发依据未齐，尚无本项目客户端工程。独立构建、账号隔离、离线重开及安装 NOT_RUN |
+| 乙 · [#2](https://github.com/MilkyChocolate/PlugWorldIM/issues/2) Java、Gateway 与鉴权 | [#33](https://github.com/MilkyChocolate/PlugWorldIM/pull/33) 和 [#38](https://github.com/MilkyChocolate/PlugWorldIM/pull/38) 已合入。甲在 `88d25bd` 复跑 66 项，并用临时客户端验证默认 Core 接线，12 项会话断言通过 | 生产调度、容器及 Caddy 业务转发仍待联调 |
+| 丙 · [#16](https://github.com/MilkyChocolate/PlugWorldIM/issues/16#issuecomment-7675490485) 已完成丙侧盘点 | [#34](https://github.com/MilkyChocolate/PlugWorldIM/pull/34)、[#36](https://github.com/MilkyChocolate/PlugWorldIM/pull/36)、[#40](https://github.com/MilkyChocolate/PlugWorldIM/pull/40) 已合入。迁移、权限与基础设施复测见下表。好友事务核心在 [#42](https://github.com/MilkyChocolate/PlugWorldIM/pull/42) 候选 | [#22](https://github.com/MilkyChocolate/PlugWorldIM/issues/22) 仍缺 Java 容器健康检查与真实服务联调。好友 HTTP、群操作和成员事件消费未验 |
 | 丁 · [#11](https://github.com/MilkyChocolate/PlugWorldIM/issues/11) 消息、Outbox 与同步 | [#37](https://github.com/MilkyChocolate/PlugWorldIM/pull/37) 合入[会话撤销事务写入与单批发布](outbox-contract.md)。丁另报告 6 项独立 PostgreSQL/NATS 测试。甲已复测主线 Maven 和独立组件 | 甲未复跑独立 NATS 测试。生产连接、周期调度和 Gateway 消费未接通。消息持久化、提交后 ACK、分页查询及[集成用例](ding-integration-cases.md)仍待验证 |
 
-### 甲的复测
+### 2026-12-14 · 甲的复测
+
+Windows x64。测试仅使用本项目代码、临时数据和独立实例。下列结果均按最后一次运行计数，重试和专项子集不累加。
+
+| 检出与入口 | 结果与边界 |
+| --- | --- |
+| `5c54d61` · `scripts/verify-data-migrations.ps1` | 退出 0，16 项离线、18 项迁移机制、22 项正式 Schema 通过。后两组使用临时 PostgreSQL 16.16 |
+| 同基线 · `scripts/verify-db-permissions.ps1` | 退出 0，20 项通过。临时实例仅监听回环地址，使用 psql 16.2 和独立 LOGIN 验证权限。该套测试不证明密码认证 |
+| 同基线 · `scripts/verify-deploy-config.ps1` | 退出 0，7 项通过，含 2 项离线配置、5 项 Docker 测试。覆盖密码认证、正式表与账本、受信任 TLS 探针、持久化重启及迁移失败时禁止启动 Java。未启动完整业务链路 |
+| [#38 的 `b2f4566`](https://github.com/MilkyChocolate/PlugWorldIM/commit/b2f4566cb0dff51ec07171b61a3a9985a01dbea8) 和合并后 `88d25bd` | 各 66 项 Maven 测试通过。移除临时客户端对写入器配置的显式加载后，[12 项会话断言](desktop-inventory.md)仍通过，核实默认装配和轮询撤销原因 |
+| [#42 的 `25182d5`](https://github.com/MilkyChocolate/PlugWorldIM/commit/25182d5cb0c95666ce57001c481422fbec15217a) | 89 项 Maven 测试通过，含 24 项 SocialPostgresTest。覆盖受限 Core 身份、双向并发、私聊唯一性、事件与回滚。好友 HTTP 与默认入口 NOT_RUN |
+
+主线和两个候选分别从无私有输入的干净检出运行 `mvn.cmd -B -o -ntp -f backend/java/pom.xml clean verify`，JDK 21.0.13.1、Maven 3.9.15，均退出 0，失败、错误、跳过均为 0。不同检出之间有相同测试，不能相加。另见[临时 SQLite 契约实验](desktop-inventory.md)。
+
+**复现注意事项**
+
+- 权限检查最初未识别中文错误前缀。临时 PostgreSQL 设置 `lc_messages=C`，测试进程使用 C 语言环境后原断言通过。权限与迁移检查只在一次性实例显式设置 `PWIM_TEST_POSTGRES=1`，结束后已停止实例。
+- 初次在系统临时目录下的检出运行时，`prepare-local.py` 把仓库内测试路径也当作临时目录，拒绝写入用例失败，临时检出出现未跟踪的配置文件。移至正常路径复测通过。建议丙优先排除仓库内非 `secrets/` 目标。镜像解析曾返回 403，按项目固定摘要拉取后完整测试通过。未修改部署脚本或系统信任。
+
+### 2026-12-13 · 甲的历史复测
 
 甲在 Windows x64 上从无本地迁移输入的干净检出复测，核对提交及工作区。以下命令最终均退出 0。重复运行不累计计数。
 
@@ -25,8 +44,8 @@
 
 - **可继续**核对公开接口、运行独立检查和补齐缺项。各分支的现有工作按原任务跟踪。
 - **客户端导入仍受阻**。客户端候选材料目前仅获准只读核对。桌面和 SDK 代码、图片及安装包分发的许可和必要声明未逐项确认。丁在 #11 报告的授权不能推及其他组件。
-- **正式库集成与部署仍受阻**。[#19](https://github.com/MilkyChocolate/PlugWorldIM/issues/19) 已给出两版迁移。登录与退出事务的加锁顺序仍需乙丙丁对齐并做并发验证。#34 报告的是静态风险，尚未复现死锁。各方还需核验正式角色、整套部署、复用或独立开发结论及必要声明。
-- **好友与群仍受阻**。[#23](https://github.com/MilkyChocolate/PlugWorldIM/issues/23#issuecomment-7670947539) 确认丙在业务事务内唯一写入事件，丁消费。待确认事件对象、版本、接收范围、锁序以及[成员标识与版本的对应关系](desktop-inventory.md)。成员快照、用户增量与会话历史需分别验收。
+- **部署集成仍受阻**。正式角色和独立基础设施已有实测，Java 容器健康检查、NATS 生产发布与 Gateway 消费、HTTPS/WSS 真实请求仍待 [#22](https://github.com/MilkyChocolate/PlugWorldIM/issues/22) 验证。
+- **好友和群的剩余输入**。丙在业务事务内写事件，丁负责同步消费。甲接受首次 DIRECT 的两种通知分别刷新快照，并建议 `membership.changed` 增加受影响成员标识。见[甲侧答复](desktop-inventory.md)。同步响应字段仍待丁确认，锁序和稳定分页仍待乙丙丁实测。
 
 ## 接收门槛
 
