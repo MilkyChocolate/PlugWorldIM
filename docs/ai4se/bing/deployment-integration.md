@@ -23,16 +23,22 @@ AI 建议复用已有 `backend/java/verify-deployment.py`，新增隔离 Compose
 - 主代理运行原 `verify-deploy-config.ps1 -OfflineOnly`：2 项通过，退出码 0。这只验证配置生成和安全路径，不是容器验收。
 - 新套件首次运行预检失败：Compose 将 `75s` 规范化成 `1m15s`，过于严格的秒格式校验拒绝有效预算；执行产品测试数为 0。已改为解析组合单位，清理成功。保留这一失败，不计为通过。
 - `python -m py_compile tests/deploy/test_deploy_integration.py`：通过，退出码 0；只证明 Python 语法可编译。
-- 真实六服务验收：运行中，结果尚未产生；最终交付前应以实际输出更新。本套件预期为 6 个集成测试，内部复用业务检查，不能将两者相加。
+- 最终主代理独立验收：候选 `5175443627594dacb3470d1bada2ef4021835a2c` 的干净 Git 归档，仅含 241 个受跟踪文件。在该目录执行 `powershell -NoProfile -File scripts/verify-deploy-integration.ps1`，退出 0，6 项全部通过，无失败、错误或跳过，耗时 163.623 秒。内部复用业务检查，不另加测试数。
 
-主代理从公开候选的干净归档进行独立复验：首次真实构建被 DockerHub manifest HEAD 的 EOF 中断，产品测试 0 项，退出码 1，清理成功；只对这个明确瞬时故障重试一次。重试的 Dockerfile 构建成功，镜像内自包含测试 62 项通过（不是完整 Java 回归），但正式 migrate 容器退出 1，产品测试仍为 0。原脚本只保存 Compose 启动进度，清理后无法回读迁移容器的实际原因；这是诊断材料缺口。按主代理要求，新增清理前保存本项目容器日志、Compose 状态和逐容器状态到临时私有文件；即使 setup/up 失败也收集，不公开原始日志，不绕过失败迁移。迁移根因尚待新候选重现，不能预先归因为网络、换行或权限。
+主代理从公开候选的干净归档进行独立复验：首次真实构建被 DockerHub manifest HEAD 的 EOF 中断，产品测试 0 项，退出码 1，清理成功；只对这个明确瞬时故障重试一次。重试的 Dockerfile 构建成功，镜像内自包含测试 62 项通过（不是完整 Java 回归），但正式 migrate 容器退出 1，产品测试仍为 0。原脚本只保存 Compose 启动进度，清理后无法回读迁移容器的实际原因；这是诊断材料缺口。按主代理要求，新增清理前保存本项目容器日志、Compose 状态和逐容器状态到临时私有文件；即使 setup/up 失败也收集，不公开原始日志，不绕过失败迁移。以下记录随后确认的根因。
 
-诊断候选 `1669a6d` 的再次干净复验保留了实证：2026-12-14 UTC 临时 PostgreSQL 在 `14:51:36.006` ready、`36.137` 开始关闭；迁移容器 `36.561` 启动、`37.236` 第一阶段失败，而数据库初始化到 `37.241` 才完成，正式 TCP 服务 `37.358` 才 ready。原健康命令没有指定主机，提前探到了只监听 Unix socket 的初始化临时服务，导致迁移器抢先执行。已将正式 Compose PostgreSQL 健康命令改为 `pg_isready -h 127.0.0.1`，要求最终 TCP 服务就绪后才释放迁移依赖；没有给迁移器加等待、吞错或绕过正式身份。现有六项套件的真实新库启动就是回归，修复后最终候选结果仍由主代理独立复验补充。
+诊断候选 `1669a6d` 的再次干净复验保留了实证：2026-12-14 UTC 临时 PostgreSQL 在 `14:51:36.006` ready、`36.137` 开始关闭；迁移容器 `36.561` 启动、`37.236` 第一阶段失败，而数据库初始化到 `37.241` 才完成，正式 TCP 服务 `37.358` 才 ready。健康日志在 `36.015` 已记录 `/run/postgresql:5432 - accepting connections`、退出 0，比正式 TCP 就绪早约 1.34 秒。原健康命令没有指定主机，提前探到了只监听 Unix socket 的初始化临时服务，导致迁移器抢先执行。已将正式 Compose PostgreSQL 健康命令改为 `pg_isready -h 127.0.0.1`，要求最终 TCP 服务就绪后才释放迁移依赖；没有给迁移器加等待、吞错或绕过正式身份。现有六项套件的真实新库启动就是回归，修复后候选 `5175443` 的全套独立复验已通过。
 
 执行代理首轮真实运行已结束：6 项通过，退出码 0，1173.479 秒（包含初次下载与构建），镜像内自包含测试另为 62 项通过。自动发布目标标记 1、NATS in/out 增量 1/1；NATS 停止时目标待发布 1，恢复后标记与流量均满足；Core SIGTERM 退出 143，无 OOM，同卷重建保持迁移账本和业务行。唯一项目清理成功。此进程加载的是较早 runner，尚不含后补的环境隔离、诊断和 TCP 就绪修复，不能冒充最终候选验收。
 
+主代理最终结果：Windows、Docker Engine 28.3.2、Compose 2.38.2-desktop.1、Python 3.10.9、websockets 16.0；镜像内 Java 21.0.11。故意给进程传入错误的宿主配置目录和 8443 端口，最终 runner 仍强制独立临时配置和随机端口，实际渲染检查通过。正式迁移/权限、HTTPS/WSS、自动发布、NATS 故障恢复、正常停止/保留卷重建、迁移故障阻止角色启动六项均通过。目标事件标记 1、NATS in/out 增量 1/1；停止 NATS 时待发布 1，恢复后标记与流量均满足；Core 退出 143、无 OOM。容器/卷/网络标签核对和清理成功，没有遗留测试容器。
+
+Core/Gateway 同一生产镜像为 `sha256:6d87efe357623efb5cd9df52cf7f09e5a457de724544b252576d6e9892b4a8b3`。该真实 Dockerfile 构建的 62 项镜像内测试通过，后续独立运行复用构建缓存，不重复累计次数；完整 Java 回归未在本阶段重跑。测试 CA SHA-256 为 `e251683b05abb3810a6467cab02617b9057a7011ae1b4bf222eb77d3db16bfb3`，仅关联已清理的本次隔离项目，不作为后续部署的信任根。
+
 ## 交付与边界
 
-本轮分支 `feat/pw-02-data-deploy-integration`。主代理先形成首笔提交，再 fetch/rebase：甲的 PR #59 已进入 main `84f2b84`，只涉及桌面、SDK 与共享文档，本轮同步无冲突，候选为 `12cf3562ff68192eef5525ecd5e8380c633fb38c`。这只记录当前候选，不预先声称提交已公开；PR 链接及后续验证结果由主代理补充。当前不声称已合并或完成全部 #22。
+本轮分支 `feat/pw-02-data-deploy-integration`，[Draft PR #60](https://github.com/MilkyChocolate/PlugWorldIM/pull/60) 关联 #22/#17。主代理首笔提交后 fetch/rebase 到甲 PR #59 合入的 main `84f2b84`，无冲突。初始公开候选 `12cf356`，诊断修复 `1669a6d`，TCP 就绪修复与独立验收候选 `5175443`；随后仅补本页与索引的实际结果。测试结束后 fetch 确认 main 未前进。基础检查 241 路径通过，首轮公开记录候选的 Bootstrap CI 成功；后续提交 CI 在 PR 单独核对。当前未合并，不关闭全部 #22。
 
 Java 镜像内可执行健康探针和两角色 Compose healthcheck 尚未交付，BLOCKED；Windows 安装版 Rust/WebView2 信任验收 NOT_RUN；消息/同步与 ACK 场景不属于本轮六项验收结果。文档只提供当前部署公开根证书指纹核对和重建后复核步骤，不安装系统信任，不上传证书或私钥。GPT 辅助自查不是其他成员独立批准，最终取舍与合并责任仍由负责人承担。
+
+回退使用后续 PR 撤销代码和 Compose 配置；本阶段没有新增 DDL，不回退或删除业务数据库。English presentation point: Verify revocations with database commit markers and NATS traffic, and prevent migration startup races by probing PostgreSQL TCP readiness.
