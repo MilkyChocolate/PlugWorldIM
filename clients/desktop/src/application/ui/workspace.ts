@@ -102,7 +102,6 @@ export class Workspace {
   private groupController = new AbortController();
   private memberRevision = 0;
   private friendRevision = 0;
-  private friendCursor = "";
   private refreshing = false;
   private refreshTimer: ReturnType<typeof setInterval> | null = null;
   observe = (fn: () => void) => {
@@ -197,7 +196,6 @@ export class Workspace {
     this.sync = null;
     this.offlineRepository = null;
     this.repository = null;
-    this.friendCursor = "";
     this.friendRevision++;
     this.listRevision++;
     this.activity.clear();
@@ -341,7 +339,7 @@ export class Workspace {
       if (signal.aborted) return;
       await repo.replaceMembers(session.userId, rows, version);
       if (signal.aborted) return;
-      await this.readMembers(repo, this.generation);
+      await this.readContacts(repo, this.generation);
       if (!signal.aborted && !confirmed && !pending) this.publish({ groupStatus: "idle" });
     } catch (error) {
       if (signal.aborted) return;
@@ -358,13 +356,14 @@ export class Workspace {
       if (!signal.aborted) this.publish({ groupBusy: false });
     }
   }
-  private async readMembers(repo: Repository, g: number) {
+  private async readContacts(repo: Repository, g: number) {
     if (g !== this.generation) return;
-    const revision = ++this.memberRevision;
+    const revision = ++this.memberRevision,
+      friendRevision = this.friendRevision;
     try {
-      const groups = await repo.members();
+      const [groups, friends] = await Promise.all([repo.members(), repo.friends()]);
       if (g === this.generation && revision === this.memberRevision) {
-        this.publish({ groups });
+        this.publish({ groups, ...(friendRevision === this.friendRevision && { friends }) });
         await this.updateList(repo, g);
       }
     } catch (error) {
@@ -411,10 +410,11 @@ export class Workspace {
       ),
     );
     this.sync = sync;
-    const conversations = await repo.conversationIds();
+    const [conversations, friends] = await Promise.all([repo.conversationIds(), repo.friends()]);
     if (!active()) return;
     this.publish({
       session,
+      friends,
       conversations,
       error: null,
       pendingGroup,
@@ -450,9 +450,8 @@ export class Workspace {
         });
         if (s.error === "authentication") void this.expire();
         else if (s.error === "access_expired") void this.refresh();
-        if (s.status === "idle") void this.refreshFriends(repo, g);
         // A later history request can fail after a user page has committed.
-        if (s.status === "idle" || s.status === "failed") void this.readMembers(repo, g);
+        if (s.status === "idle" || s.status === "failed") void this.readContacts(repo, g);
       }),
     );
     this.detach.push(
@@ -482,24 +481,50 @@ export class Workspace {
       if (active() && this.state.friendsStatus === "loading") this.publish({ friendsStatus: "error" });
     }
   }
-  private async refreshFriends(repo: Repository, g: number) {
-    const owner = this.auth;
-    if (!owner) return;
+  async reloadFriends() {
+    if (!this.repository || !this.state.session || this.state.busy || this.state.friendsStatus === "loading")
+      return;
+    const repo = this.repository,
+      g = this.generation;
+    this.publish({ error: null });
+    await this.refreshFriends(repo, g);
+  }
+
+  // A standalone read may race a sync page. Compare the version observed
+  // before sending the request and never acknowledge events in this path.
+  private async refreshFriends(
+    repo: Repository,
+    g: number,
+    added?: { userId: string; conversation: string },
+  ) {
+    const owner = this.auth,
+      session = this.state.session;
+    if (!owner || !session || g !== this.generation) return false;
     const revision = ++this.friendRevision;
+    const active = () => g === this.generation && owner === this.auth && revision === this.friendRevision;
     try {
-      const cursor = await repo.cursor();
-      if (g !== this.generation || cursor === this.friendCursor) return;
       this.publish({ friendsStatus: "loading" });
+      const version = await repo.friendsVersion();
+      if (!active()) return false;
       const friends = await owner.friends();
-      if (g !== this.generation || owner !== this.auth || revision !== this.friendRevision) return;
-      this.friendCursor = cursor;
+      if (!active()) return false;
+      if (
+        added &&
+        !friends.some((f) => f.user.userId === added.userId && f.directConversationId === added.conversation)
+      )
+        throw new WireFailure();
+      await repo.replaceFriends(session.userId, friends, version);
+      if (!active()) return false;
+      // A cache read started before this commit must not replace the new list.
+      this.friendRevision++;
       this.publish({ friends, friendsStatus: "ready" });
-      await this.updateList(repo, g);
     } catch (error) {
-      this.failure(error, g === this.generation && revision === this.friendRevision);
-      if (g === this.generation && owner === this.auth && revision === this.friendRevision)
-        this.publish({ friendsStatus: "error" });
+      this.failure(error, active());
+      if (active()) this.publish({ friendsStatus: "error" });
+      return false;
     }
+    await this.updateList(repo, g);
+    return g === this.generation && owner === this.auth;
   }
   report(error: unknown) {
     this.failure(error);
@@ -906,39 +931,25 @@ export class Workspace {
     if (rejected) throw failure;
   }
   async add(id: string) {
-    if (!this.auth || !this.state.session || this.state.busy) return;
+    if (!this.auth || !this.repository || !this.state.session || this.state.busy) return;
     const auth = this.auth,
+      repo = this.repository,
       g = this.generation;
     let failed = false,
       rejected = false,
-      failure: unknown,
-      readRevision: number | undefined;
+      failure: unknown;
     try {
       this.publish({ busy: true, error: null });
       const conversation = await auth.add(id);
       if (g !== this.generation || auth !== this.auth) return;
-      const revision = ++this.friendRevision;
-      readRevision = revision;
-      const friends = await auth.friends();
-      readRevision = undefined;
-      if (g !== this.generation || auth !== this.auth) return;
-      if (revision === this.friendRevision)
-        this.publish({
-          friends,
-          friendsStatus: "ready",
-          conversations: [...new Set([...this.state.conversations, conversation])],
-        });
-      await this.open(conversation);
+      if (await this.refreshFriends(repo, g, { userId: id, conversation })) {
+        if (g === this.generation && auth === this.auth) await this.open(conversation);
+      }
     } catch (error) {
       failed = true;
       failure = error;
       try {
-        this.failure(
-          error,
-          g === this.generation &&
-            auth === this.auth &&
-            (readRevision === undefined || readRevision === this.friendRevision),
-        );
+        this.failure(error, g === this.generation && auth === this.auth);
       } catch (propagated) {
         failure = propagated;
         rejected = true;
@@ -946,12 +957,7 @@ export class Workspace {
     } finally {
       if (g === this.generation && auth === this.auth)
         try {
-          this.publish({
-            busy: false,
-            ...(failed && readRevision !== undefined && readRevision === this.friendRevision
-              ? { friendsStatus: "error" as const }
-              : {}),
-          });
+          this.publish({ busy: false });
         } catch (error) {
           failure =
             failed && error !== failure

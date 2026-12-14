@@ -21,7 +21,10 @@ export function snapshotLoader(
     const snapshots: UserSnapshots = { actor: userId };
     const kinds = new Set(page.events.map((e) => e.kind));
     try {
-      if (kinds.has("friend.changed")) snapshots.friends = await friends.list(signal);
+      if (kinds.has("friend.changed")) {
+        snapshots.friendVersion = await repo.friendsVersion();
+        snapshots.friends = await friends.list(signal);
+      }
       if (kinds.has("conversation.changed") || kinds.has("membership.changed")) {
         snapshots.memberVersion = await repo.membersVersion();
         snapshots.members = await groups.allMembers(signal);

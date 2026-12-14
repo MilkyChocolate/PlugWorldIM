@@ -102,6 +102,7 @@ test("v3 to v4 preserves committed messages, snapshots, original event IDs, revi
   const old = new Repository(db);
   await old.syncMessages([message]);
   await db.transaction([
+    ["INSERT INTO snapshots VALUES(?,?,?)", [event.kind, actor, JSON.stringify(friends)], 1],
     ["INSERT INTO snapshots VALUES(?,?,?)", [second.kind, actor, JSON.stringify(members)], 1],
     [
       "INSERT INTO user_events VALUES(?,?,?,?,?)",
@@ -114,6 +115,8 @@ test("v3 to v4 preserves committed messages, snapshots, original event IDs, revi
   const repo = new Repository(db);
   await repo.initialize();
   assert.deepEqual(await db.query("PRAGMA user_version", []), [["4"]]);
+  assert.deepEqual(await repo.friends(), friends);
+  assert.equal(await repo.friendsVersion(), "0");
   assert.deepEqual(await repo.members(), members);
   assert.equal(await repo.membersVersion(), "0");
   assert.equal(await repo.cursor(), second.cursor);
@@ -331,6 +334,93 @@ test("SQLite preserves large sequences and rejects unsafe number values", async 
   await assert.rejects(repo.syncMessages([{ ...message, seq: 9007199254740992 }]), /bigint/);
   await assert.rejects(repo.syncMessages([{ ...message, seq: 9223372036854775808n }]), /outside/);
   assert.equal(await repo.contiguous(conversationId), 0n);
+});
+
+test("standalone friend snapshots survive reopening without acknowledging events or advancing progress", async (t) => {
+  const repo = await setup(t);
+  assert.equal(await repo.friendsVersion(), "-1");
+  await repo.replaceFriends(actor, friends, "-1");
+  const reopened = new Repository(repo.db);
+  await reopened.initialize();
+  assert.deepEqual(await reopened.friends(), friends);
+  assert.equal(await reopened.friendsVersion(), "0");
+  assert.equal(await reopened.cursor(), "0");
+  assert.equal(await reopened.membersVersion(), "-1");
+  for (const table of ["user_events", "user_state", "membership_state"])
+    assert.deepEqual(await repo.db.query("SELECT * FROM " + table, []), []);
+  await reopened.replaceFriends(actor, [], "0");
+  assert.deepEqual(await repo.friends(), []);
+  assert.equal(await repo.friendsVersion(), "1");
+  assert.deepEqual(await repo.db.query("PRAGMA user_version", []), [["4"]]);
+});
+
+test("manual refresh rejects a foreign account and invalid friend lists without losing the cache", async (t) => {
+  const repo = await setup(t);
+  await repo.replaceMembers(actor, members, "-1");
+  await assert.rejects(repo.replaceFriends(id(9), friends, "-1"), /rejected/);
+  await repo.replaceFriends(actor, friends, "-1");
+  const extra = {
+    user: { ...user, userId: id(8), username: "carol" },
+    friendshipId: id(9),
+    directConversationId: id(9),
+  };
+  for (const list of [
+    [friends[0], { ...extra, user: { ...extra.user, userId: actor } }],
+    [friends[0], { ...extra, user }],
+    [friends[0], { ...friends[0], user: extra.user }],
+    [extra, friends[0]],
+    [friends[0], { ...extra, directConversationId: id(10) }],
+  ])
+    await assert.rejects(repo.replaceFriends(actor, list, "0"), WireFailure);
+  await assert.rejects(repo.replaceFriends(id(9), [], "0"), /rejected/);
+  assert.deepEqual(await repo.friends(), friends);
+  assert.equal(await repo.friendsVersion(), "0");
+  assert.deepEqual(await repo.members(), members);
+  assert.equal(await repo.cursor(), "0");
+});
+
+test("a later friend refresh invalidates stale reads and rolls back an entire mixed sync page", async (t) => {
+  const repo = await setup(t);
+  const before = await repo.friendsVersion();
+  await repo.replaceFriends(actor, friends, before);
+  const after = await repo.friendsVersion();
+  await assert.rejects(repo.replaceFriends(actor, [], before), /rejected/);
+  const mixed = page(event, second);
+  const snapshots = { actor, friends, members, memberVersion: "-1" };
+  await assert.rejects(repo.userPage(mixed, "0", false, { ...snapshots, friendVersion: before }), /rejected/);
+  assert.equal(await repo.cursor(), "0");
+  assert.equal(await repo.membersVersion(), "-1");
+  assert.deepEqual(await repo.db.query("SELECT * FROM user_events", []), []);
+  assert.deepEqual(await repo.db.query("SELECT * FROM user_state", []), []);
+  await repo.userPage(mixed, "0", false, { ...snapshots, friendVersion: after });
+  await assert.rejects(repo.replaceFriends(actor, [], after), /rejected/);
+  assert.deepEqual(await repo.friends(), friends);
+  assert.deepEqual(await repo.members(), members);
+  assert.equal(await repo.cursor(), second.cursor);
+});
+
+test("conversation and membership pages leave an in-flight friend refresh valid", async (t) => {
+  const repo = await setup(t);
+  await repo.replaceFriends(actor, friends, "-1");
+  const before = await repo.friendsVersion();
+  const membership = {
+    ...second,
+    eventId: id(8),
+    cursor: "opaqueC",
+    kind: "membership.changed",
+    userId: target,
+  };
+  await repo.userPage(page(second, membership), "0", false, {
+    actor,
+    friends: [],
+    friendVersion: "-1",
+    members,
+  });
+  assert.deepEqual(await repo.friends(), friends);
+  assert.equal(await repo.friendsVersion(), before);
+  await repo.replaceFriends(actor, [], before);
+  assert.deepEqual(await repo.members(), members);
+  assert.equal(await repo.cursor(), membership.cursor);
 });
 
 test("friend and DIRECT events on separate pages commit independent full snapshots and revisions", async (t) => {

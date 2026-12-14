@@ -229,6 +229,7 @@ function WorkspaceShell() {
                 setQuery={setQuery}
                 search={search}
                 add={add}
+                reloadFriends={() => app.reloadFriends()}
                 open={open}
                 run={run}
               />

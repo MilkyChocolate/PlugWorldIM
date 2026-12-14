@@ -285,3 +285,18 @@ test("membership event requires its target and a current snapshot before advanci
   assert.equal(await repo.membersVersion(), "1");
   assert.deepEqual(await repo.members(), members);
 });
+
+test("a friend GET superseded by manual refresh rolls back its entire sync page", async (t) => {
+  const { sync, repo } = await syncing(t, async (input, init) => {
+    const path = new URL(input).pathname;
+    if (path === "/v1/sync/user") return response({ ...page(), requestId: JSON.parse(init.body).requestId });
+    assert.equal(path, "/v1/friends");
+    await repo.replaceFriends(actor, [friend], "-1");
+    return response({ friends: [{ ...friend, user: { ...friend.user, displayName: "Outdated" } }] });
+  });
+  await assert.rejects(sync.synchronize());
+  assert.equal(sync.state.error, "storage");
+  assert.equal(await repo.cursor(), "0");
+  assert.deepEqual(await repo.friends(), [friend]);
+  assert.equal(await repo.friendsVersion(), "0");
+});

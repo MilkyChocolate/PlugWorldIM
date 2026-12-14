@@ -2,6 +2,21 @@
 
 2026-12-12 初检，2026-12-14 更新 · 甲（nilesthump） · [总任务 #9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) · 丁已[核对 SDK 盘点](ding-sdk-review.md)。
 
+## PW-04 好友刷新与离线恢复 · 2026-12-14
+
+[甲的 #56](https://github.com/MilkyChocolate/PlugWorldIM/issues/56) 接续[群聊 PR #54](https://github.com/MilkyChocolate/PlugWorldIM/pull/54)。对方添加自己后，可在好友页点击“刷新好友”，再选择新好友发起私聊或建群。断网重开时，用保存的会话恢复上次成功读取的好友与私聊入口。刷新失败会保留上次的列表。
+
+登录、加好友后的回读和手动刷新都先校验完整好友列表，再写入当前账号的 SQLite 快照。收到添加回执时还需在列表中找到对应用户和同一私聊 ID。手动刷新不推进用户同步游标。独立刷新和同步都在请求前读取快照版本，若期间已有其他结果提交，迟到写入失败并保留已提交数据。沿用 v4，无需迁移数据库。
+
+| 核验 | 结果 |
+| --- | --- |
+| 复现 | 在 `32f92a7` 的独立栈中，添加后在线好友 1 人、SQLite 0 人，保留凭据离线重开后好友和私聊入口均为 0。对方添加我后，刷新群聊会看到第 2 个私聊，好友仍为 1 人 |
+| 修复后 | 相同服务端下添加后 SQLite 有 1 人，离线重开仍有 1 人及原私聊。对方添加我后，手动刷新得到 2 人和 2 个私聊，可直接建群、邀请。独立刷新后游标保持 0。替换登录后旧工作区清空，新账号读取独立数据库 |
+| 自动化 | `./scripts/verify-client.ps1 -Package` 运行 SDK、桌面、Rust 和 NSIS 构建。原生 `sdk_transactions` 现有十批 SQL，含独立写入的好友快照。临时 Edge 检查覆盖三语、键盘刷新、断网重试和离线禁用刷新 |
+| 环境与限制 | 测试进程单独信任 Caddy 公开根，使用真实 HTTPS/WSS、正式角色与迁移，模拟 Tauri IPC 和凭据，使用按账号分开的 SQLite。直接运行的 Java 制品来自宿主 JDK 21，按仓库运行阶段放入官方 JRE 21 镜像。未修改 Windows 信任库。安装版 AT-03 为 NOT_RUN，真实增量服务和消息 ACK 仍待接入 |
+
+命令、退出码、自查和合并复测见 #56 及其 PR。回退可用新 PR 撤销该合并。原有 v4 读写格式兼容，回退会失去独立刷新功能，无需删除本地数据库。
+
 ## PW-04 建群、邀请和成员同步 · 2026-12-14
 
 甲在 [#53](https://github.com/MilkyChocolate/PlugWorldIM/issues/53) 接续[首阶段 PR #47](https://github.com/MilkyChocolate/PlugWorldIM/pull/47)。群接口见 [#48](https://github.com/MilkyChocolate/PlugWorldIM/pull/48)、[#49](https://github.com/MilkyChocolate/PlugWorldIM/pull/49) 和[默认路由 #52](https://github.com/MilkyChocolate/PlugWorldIM/pull/52)。

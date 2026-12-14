@@ -7,6 +7,7 @@ export function FriendsPanel({
   setQuery,
   search,
   add,
+  reloadFriends,
   open,
   run,
   groupTools,
@@ -20,12 +21,13 @@ export function FriendsPanel({
   setQuery: (value: string) => void;
   search: (query: string) => Promise<void>;
   add: (id: string) => Promise<void>;
+  reloadFriends: () => Promise<void>;
   open: (id: string) => Promise<void>;
   run: (promise: Promise<unknown>) => void;
 }) {
   const t = useText();
   return (
-    <section className="page-content">
+    <section className="page-content friends-page">
       <div className="glass panel">
         <p className="eyebrow">{t("friends.eyebrow")}</p>
         <h2>{t("friends.reach")}</h2>
@@ -69,26 +71,29 @@ export function FriendsPanel({
       <div className="glass panel">
         <div className="group-actions">
           <h2>{t("friends.your")} ({s.friends.length})</h2>
+          <button
+            disabled={!s.session || s.busy || s.friendsStatus === "loading"}
+            onClick={() => run(reloadFriends())}
+          >
+            {t("friends.refresh")}
+          </button>
           {groupTools}
         </div>
-        {s.friendsStatus === "error" ? (
-          <p role="alert">{t("friends.failed")}</p>
-        ) : s.friendsStatus === "loading" ? (
-          <p role="status">{t("auth.wait")}</p>
-        ) : s.friends.length === 0 ? (
-          <p className="muted">{t("friends.grow")}</p>
-        ) : (
-          s.friends.map((f) => (
-            <div className="person" key={f.friendshipId}>
-              <span className="avatar">{f.user.displayName[0]}</span>
-              <div>
-                <strong>{f.user.displayName}</strong>
-                <small>@{f.user.username}</small>
-              </div>
-              <button onClick={() => run(open(f.directConversationId))}>{t("chat.message")}</button>
-            </div>
-          ))
+        {s.friendsStatus === "error" && (
+          <p role="alert">{t(s.friends.length ? "friends.showingSaved" : "friends.failed")}</p>
         )}
+        {s.friendsStatus === "loading" && <p role="status">{t("friends.loading")}</p>}
+        {s.friendsStatus === "ready" && !s.friends.length && <p className="muted">{t("friends.grow")}</p>}
+        {s.friends.map((f) => (
+          <div className="person" key={f.friendshipId}>
+            <span className="avatar">{f.user.displayName[0]}</span>
+            <div>
+              <strong>{f.user.displayName}</strong>
+              <small>@{f.user.username}</small>
+            </div>
+            <button onClick={() => run(open(f.directConversationId))}>{t("chat.message")}</button>
+          </div>
+        ))}
       </div>
     </section>
   );

@@ -57,6 +57,7 @@ export function validatedSnapshots(page: UserPage, snapshots?: UserSnapshots): U
   }
   if (requiredFriends.size) {
     result.friends = friendList({ friends: snapshots.friends }, actor);
+    result.friendVersion = snapshots.friendVersion;
     for (const friend of result.friends) requiredFriends.delete(friend.directConversationId);
     if (requiredFriends.size) throw new WireFailure();
   }

@@ -512,6 +512,12 @@ textarea:focus-visible {
 .person > button {
   margin-left: auto;
 }
+.friends-page .person > div {
+  overflow-wrap: anywhere;
+}
+.friends-page .person button {
+  flex-shrink: 0;
+}
 .person strong {
   font-size: 0.9em;
 }
