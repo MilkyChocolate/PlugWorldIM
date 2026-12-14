@@ -38,3 +38,11 @@ GET 对齐现有 SDK 的精确字段及双 UUID 游标，返回当前可见 DIRE
 首笔 `d3ea92e` 提交后 fetch/rebase 确认 main 仍为 `2cfe5df`，无冲突；[Draft PR #49](https://github.com/MilkyChocolate/PlugWorldIM/pull/49) 已创建。执行代理精化夹具后的成员验证脚本再次退出 0，46 项全部通过。随后真实执行创建回归脚本退出 1：67 项中 1 项失败，旧 `contractDescribesExactlyThisCreationRouteWithoutClaimingOtherRoutes` 把整个 OpenAPI 文件限制为一条路径，本轮合法扩展至三条导致 expected 1 / actual 3；创建 PG 25 项与其他 HTTP 41 项通过。
 
 主代理据此将白名单最小扩展到既有 GroupCreateHttpTest 的该方法：改为核对 `/v1/groups` 自身仅有 POST，并保留 OpenAPI 版本、201、目标上限和拒绝额外字段断言，不删除创建的实际行为测试。另清除新数据库夹具一处空白行尾空格。主代理接管运行完整 Java clean verify，覆盖创建、加人及既有鉴权/好友；结果尚未结束，不预填通过数。此处是真实失败及修复，区别于此前预先读审反馈。
+
+## 主代理最终独立复验
+
+修复候选 `c508a2b5b79297bdf8c5dd1c3a43d8175dc04268` 的完整 `mvn -B -f backend/java/pom.xml clean verify` 已退出 0、BUILD SUCCESS：231 项，失败/错误/跳过均 0，包含创建 PG25/HTTP42 与成员 PG20/HTTP26，不与子代理的重复执行相加。命令使用本机 Maven 完整路径、PWIM_GROUP_PSQL/PWIM_SOCIAL_PSQL 指定 PG16 psql、PWIM_GROUP_PYTHON=python。环境为 Windows、JDK25.0.5 release21、Maven3.9.9、Python3.10.9。真实正式迁移、受限 Core LOGIN、生产 Mapper/AuthService/TransactionTemplate 和随机端口 HTTP 均参与验证。
+
+verify-bootstrap 225 个索引路径、test-bootstrap 15 个隔离检查均退出 0；最终差异空白检查及13文件公开边界扫描通过。测试包含真实两生产者交错导致成员集合扩张后重试、并发重放、当前权限、UPDATE/COMMIT/外层失败回滚、不可变回执，以及可见 DIRECT/GROUP 组合分页。105 条额外成员为管理员合成容量夹具，只证明分页容量，不冒充生产加人路径的端到端证据。
+
+复验期间再次 fetch 确认 main 未前进，无需处理冲突。后续只补验证记录与索引，不改变已测 Java/SQL/契约；Draft #49 保持未合并，#25 不提前关闭。默认 Core/Gateway 群接线、HTTPS/Swagger、NATS 集成、消息/同步/桌面消费及合并后 main 复测均 NOT_RUN；默认 Maven 不包含 NatsRevocationIT。独立复验替换了失败的旧断言证据，但保留上述真实失败历史。
