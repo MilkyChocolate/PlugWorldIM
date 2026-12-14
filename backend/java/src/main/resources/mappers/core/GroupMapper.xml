@@ -65,4 +65,64 @@
       'subjectId',#{conversation}::uuid,'revision',#{revision}::bigint)
       <if test="member != null"> || jsonb_build_object('userId',#{member}::uuid)</if>)
   </insert>
+  <select id="activeMemberIds" resultType="java.util.UUID" useCache="false" flushCache="true">
+    SELECT user_id FROM conversation_members WHERE conversation_id=#{conversation} AND left_at IS NULL ORDER BY user_id
+  </select>
+  <select id="lockConversation" resultMap="conversation" useCache="false" flushCache="true">
+    SELECT conversation_id,kind,created_by,group_create_request_id,revision FROM conversations
+    WHERE conversation_id=#{conversation} FOR UPDATE
+  </select>
+  <select id="addReceipt" resultMap="receipt" useCache="false" flushCache="true">
+    SELECT conversation_id,array_to_json(target_user_ids)::text AS targets_json,
+      array_to_json(added_member_user_ids)::text AS added_json,created_at
+    FROM group_operation_receipts WHERE actor_id=#{actor} AND operation='ADD'
+      AND conversation_id=#{conversation} AND request_id=#{request}
+  </select>
+  <select id="insertAddReceipt" resultType="java.time.Instant" affectData="true" flushCache="true" useCache="false">
+    INSERT INTO group_operation_receipts(actor_id,operation,request_id,conversation_id,target_user_ids,added_member_user_ids)
+    VALUES(#{actor},'ADD',#{request},#{conversation},#{targets}::uuid[],#{added}::uuid[]) RETURNING created_at
+  </select>
+  <insert id="activateMember">
+    INSERT INTO conversation_members(conversation_id,user_id,role) VALUES(#{conversation},#{user},'MEMBER')
+    ON CONFLICT(conversation_id,user_id) DO UPDATE
+      SET left_at=NULL,joined_at=clock_timestamp(),revision=conversation_members.revision+1
+      WHERE conversation_members.left_at IS NOT NULL
+  </insert>
+  <select id="advanceConversation" resultType="_long" affectData="true" flushCache="true" useCache="false">
+    UPDATE conversations SET revision=revision+1 WHERE conversation_id=#{conversation} RETURNING revision
+  </select>
+  <sql id="visibleRows">
+    SELECT c.conversation_id,c.kind,c.created_by,c.created_at,m.user_id,u.username,u.display_name,m.role,m.joined_at
+    FROM conversations c
+    JOIN conversation_members own ON own.conversation_id=c.conversation_id AND own.user_id=#{actor} AND own.left_at IS NULL
+    JOIN conversation_members m ON m.conversation_id=c.conversation_id AND m.left_at IS NULL
+    JOIN users u ON u.user_id=m.user_id
+  </sql>
+  <resultMap id="snapshotRow" type="io.github.milkychocolate.plugworldim.core.persistence.GroupMapper$SnapshotRow">
+    <constructor>
+      <arg column="cursor_valid" javaType="_boolean"/>
+      <arg column="conversation_id" javaType="java.util.UUID"/>
+      <arg column="kind" javaType="java.lang.String"/>
+      <arg column="created_by" javaType="java.util.UUID"/>
+      <arg column="created_at" javaType="java.time.Instant"/>
+      <arg column="user_id" javaType="java.util.UUID"/>
+      <arg column="username" javaType="java.lang.String"/>
+      <arg column="display_name" javaType="java.lang.String"/>
+      <arg column="role" javaType="java.lang.String"/>
+      <arg column="joined_at" javaType="java.time.Instant"/>
+    </constructor>
+  </resultMap>
+  <select id="snapshot" resultMap="snapshotRow" useCache="false" flushCache="true">
+    WITH boundary AS (
+      SELECT (#{afterConversation}::uuid IS NULL OR EXISTS (
+        SELECT 1 FROM (<include refid="visibleRows"/>) visible
+        WHERE (conversation_id,user_id)=(#{afterConversation}::uuid,#{afterMember}::uuid)
+      )) AS cursor_valid
+    )
+    SELECT boundary.cursor_valid,page.* FROM boundary LEFT JOIN LATERAL (
+      SELECT * FROM (<include refid="visibleRows"/>) visible
+      WHERE (#{afterConversation}::uuid IS NULL OR (conversation_id,user_id)&gt;(#{afterConversation}::uuid,#{afterMember}::uuid))
+      ORDER BY conversation_id,user_id LIMIT #{size}
+    ) page ON boundary.cursor_valid ORDER BY page.conversation_id,page.user_id
+  </select>
 </mapper>

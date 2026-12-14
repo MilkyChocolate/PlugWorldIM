@@ -1,34 +1,507 @@
 {
   "openapi": "3.1.0",
-  "info": {"title": "PlugWorldIM group creation", "version": "1.0.0", "description": "Group creation adapter contract. Default Core registration, Gateway routing and HTTPS integration require separate verification."},
-  "servers": [{"url": "https://localhost:8443"}],
+  "info": {
+    "title": "PlugWorldIM groups and visible conversation members",
+    "version": "1.0.0",
+    "description": "Group creation adapter contract. Default Core registration, Gateway routing and HTTPS integration require separate verification."
+  },
+  "servers": [
+    {
+      "url": "https://localhost:8443"
+    }
+  ],
   "paths": {
     "/v1/groups": {
       "post": {
         "operationId": "createGroup",
         "description": "Create a GROUP from the authenticated actor and their current friends. Reject query parameters and unknown body fields. Raw memberUserIds must contain 1–100 full UUIDs, excluding the actor; UUID letter case is accepted and canonicalized, then targets are sorted and deduplicated. A valid current session and current friendship authorization are required even on replay. The identity is actor plus requestId: matching targets return the original committed 201 result, including original members and createdAt; different targets produce GROUP_REQUEST_CONFLICT. A missing or inconsistent persisted original result is a server failure. No response means unconfirmed: retry the same requestId and targets, never assume rollback. This operation creates no message or member Outbox event.",
-        "security": [{"bearerAuth": []}],
-        "requestBody": {"required": true, "description": "application/json only; at most 16384 bytes, no duplicate JSON fields or trailing JSON values.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreateRequest"}}}},
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "application/json only; at most 16384 bytes, no duplicate JSON fields or trailing JSON values.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRequest"
+              }
+            }
+          }
+        },
         "responses": {
-          "201": {"description": "Original committed result, including on replay. All group, member, receipt and user-event writes have committed.", "headers": {"Cache-Control": {"schema": {"const": "no-store"}}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreateResult"}}}},
-          "400": {"description": "VALIDATION_FAILED; no operation effects.", "$ref": "#/components/responses/Rejection"},
-          "401": {"description": "AUTH_REQUIRED, AUTH_TOKEN_INVALID, AUTH_TOKEN_EXPIRED, AUTH_SESSION_REVOKED, AUTH_SESSION_EPOCH_STALE or AUTH_CLIENT_TYPE_MISMATCH; no operation effects.", "$ref": "#/components/responses/Rejection"},
-          "403": {"description": "AUTHORIZATION_DENIED for an unknown target or a target who is not currently the actor's friend; the entire batch is rejected.", "$ref": "#/components/responses/Rejection"},
-          "409": {"description": "GROUP_REQUEST_CONFLICT for the same actor/requestId and different canonical target set.", "$ref": "#/components/responses/Rejection"},
-          "500": {"description": "INTERNAL_SERVER_ERROR. The operation could not be confirmed; retry its original identity. Internal database and stack details are withheld.", "$ref": "#/components/responses/Rejection"}
+          "201": {
+            "description": "Original committed result, including on replay. All group, member, receipt and user-event writes have committed.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED; no operation effects.",
+            "$ref": "#/components/responses/Rejection"
+          },
+          "401": {
+            "description": "AUTH_REQUIRED, AUTH_TOKEN_INVALID, AUTH_TOKEN_EXPIRED, AUTH_SESSION_REVOKED, AUTH_SESSION_EPOCH_STALE or AUTH_CLIENT_TYPE_MISMATCH; no operation effects.",
+            "$ref": "#/components/responses/Rejection"
+          },
+          "403": {
+            "description": "AUTHORIZATION_DENIED for an unknown target or a target who is not currently the actor's friend; the entire batch is rejected.",
+            "$ref": "#/components/responses/Rejection"
+          },
+          "409": {
+            "description": "GROUP_REQUEST_CONFLICT for the same actor/requestId and different canonical target set.",
+            "$ref": "#/components/responses/Rejection"
+          },
+          "500": {
+            "description": "INTERNAL_SERVER_ERROR. The operation could not be confirmed; retry its original identity. Internal database and stack details are withheld.",
+            "$ref": "#/components/responses/Rejection"
+          }
+        }
+      }
+    },
+    "/v1/groups/{conversationId}/members": {
+      "post": {
+        "operationId": "addGroupMembers",
+        "description": "Any current active GROUP member may invite their current friends, including existing members. Raw target normalization matches CREATE. Unknown conversation, DIRECT, nonmember actor or any unknown/nonfriend target is 403. Identity is (actor, ADD, conversation, requestId); original 200 result is immutable, including an empty added set. Replays recheck current session/membership/friendship. Different normalized targets for the same key are 409. Active targets cause no new membership/event/revision. Inactive targets regain their original role, new joinedAt and revision+1; new targets are MEMBER revision 1. Actual changes increment conversation revision once. All final members receive conversation.changed and one membership.changed per added/reactivated user. New members must fetch the complete visible member snapshot on conversation invalidation. Members, revisions, immutable receipt and user events commit atomically before success; no group Outbox event.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "application/json only; at most 16384 bytes, no duplicate JSON fields or trailing JSON values.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "VALIDATION_FAILED; no operation effects.",
+            "$ref": "#/components/responses/Rejection"
+          },
+          "401": {
+            "description": "AUTH_REQUIRED, AUTH_TOKEN_INVALID, AUTH_TOKEN_EXPIRED, AUTH_SESSION_REVOKED, AUTH_SESSION_EPOCH_STALE or AUTH_CLIENT_TYPE_MISMATCH; no operation effects.",
+            "$ref": "#/components/responses/Rejection"
+          },
+          "403": {
+            "description": "AUTHORIZATION_DENIED for unknown/DIRECT conversation, inactive or nonmember actor, or any unknown/nonfriend target; whole batch rejected.",
+            "$ref": "#/components/responses/Rejection"
+          },
+          "409": {
+            "description": "GROUP_REQUEST_CONFLICT for the same actor/ADD/conversationId/requestId and different canonical target set.",
+            "$ref": "#/components/responses/Rejection"
+          },
+          "500": {
+            "description": "INTERNAL_SERVER_ERROR. The operation could not be confirmed; retry its original identity. Internal database and stack details are withheld.",
+            "$ref": "#/components/responses/Rejection"
+          },
+          "200": {
+            "description": "Original committed result, including on replay. All group, member, receipt and user-event writes have committed.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddResult"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "conversationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/conversations": {
+      "get": {
+        "operationId": "listVisibleConversationMembers",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "No body, unknown or repeated query keys. Return only active members of the authenticated actor's currently active DIRECT/GROUP conversations, including nonfriend public profiles. UUID tuple (conversationId, member.user.userId) ascending and exclusive keyset; one fresh committed SQL statement checks boundary and reads limit+1 rows. Both cursor parameters absent at start, otherwise both full UUIDs; the boundary must currently be visible and active or return 400 VALIDATION_FAILED. On that cursor failure restart from start. Each page is current, not a frozen multipage snapshot. Writes before the cursor require invalidation and a later full rescan; never discard concurrent invalidations or equate terminal with future writes synchronized. Continue to terminal without total page/row cap. hasMore iff lookahead exists, next equals last item iff hasMore, otherwise both next fields empty. Session/authorization revalidated every page. Cursor grants no access. All responses no-store.",
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 100
+            }
+          },
+          {
+            "name": "afterConversationId",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "afterMemberUserId",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current visible member page",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED; no operation effects.",
+            "$ref": "#/components/responses/Rejection"
+          },
+          "401": {
+            "description": "AUTH_REQUIRED, AUTH_TOKEN_INVALID, AUTH_TOKEN_EXPIRED, AUTH_SESSION_REVOKED, AUTH_SESSION_EPOCH_STALE or AUTH_CLIENT_TYPE_MISMATCH; no operation effects.",
+            "$ref": "#/components/responses/Rejection"
+          },
+          "500": {
+            "description": "INTERNAL_SERVER_ERROR. The operation could not be confirmed; retry its original identity. Internal database and stack details are withheld.",
+            "$ref": "#/components/responses/Rejection"
+          }
         }
       }
     }
   },
   "components": {
-    "securitySchemes": {"bearerAuth": {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}},
-    "responses": {"Rejection": {"description": "Explicit failure; never a successful operation result.", "headers": {"Cache-Control": {"schema": {"const": "no-store"}}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}},
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "responses": {
+      "Rejection": {
+        "description": "Explicit failure; never a successful operation result.",
+        "headers": {
+          "Cache-Control": {
+            "schema": {
+              "const": "no-store"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
     "schemas": {
-      "Id": {"type": "string", "format": "uuid", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"},
-      "CreateRequest": {"type": "object", "additionalProperties": false, "required": ["requestId", "memberUserIds"], "properties": {"requestId": {"$ref": "#/components/schemas/Id"}, "memberUserIds": {"type": "array", "minItems": 1, "maxItems": 100, "items": {"$ref": "#/components/schemas/Id"}}}},
-      "CreateResult": {"type": "object", "additionalProperties": false, "required": ["requestId", "conversationId", "addedMemberUserIds", "createdAt"], "properties": {"requestId": {"$ref": "#/components/schemas/Id"}, "conversationId": {"$ref": "#/components/schemas/Id"}, "addedMemberUserIds": {"type": "array", "minItems": 2, "maxItems": 101, "uniqueItems": true, "description": "Canonical ascending UUID order, including the actor and original initial targets; replay never substitutes current members.", "items": {"$ref": "#/components/schemas/Id"}}, "createdAt": {"type": "string", "format": "date-time"}}},
-      "Error": {"type": "object", "additionalProperties": false, "required": ["requestId", "error"], "properties": {"requestId": {"$ref": "#/components/schemas/Id"}, "error": {"type": "object", "additionalProperties": false, "required": ["code", "message"], "properties": {"code": {"type": "string"}, "message": {"type": "string"}}}}}
+      "Id": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+      },
+      "CreateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requestId",
+          "memberUserIds"
+        ],
+        "properties": {
+          "requestId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "memberUserIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        }
+      },
+      "CreateResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requestId",
+          "conversationId",
+          "addedMemberUserIds",
+          "createdAt"
+        ],
+        "properties": {
+          "requestId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "conversationId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "addedMemberUserIds": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 101,
+            "uniqueItems": true,
+            "description": "Canonical ascending UUID order, including the actor and original initial targets; replay never substitutes current members.",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requestId",
+          "error"
+        ],
+        "properties": {
+          "requestId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "AddResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requestId",
+          "conversationId",
+          "addedMemberUserIds",
+          "createdAt"
+        ],
+        "properties": {
+          "requestId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "conversationId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "addedMemberUserIds": {
+            "type": "array",
+            "minItems": 0,
+            "maxItems": 100,
+            "uniqueItems": true,
+            "description": "Only users actually added or reactivated by the first committed operation; canonical ascending UUIDs. Replay does not recalculate.",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PublicUser": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "userId",
+          "username",
+          "displayName"
+        ],
+        "properties": {
+          "userId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "username": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          }
+        }
+      },
+      "MemberView": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "conversationId",
+          "kind",
+          "createdBy",
+          "createdAt",
+          "member"
+        ],
+        "properties": {
+          "conversationId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "enum": [
+              "DIRECT",
+              "GROUP"
+            ]
+          },
+          "createdBy": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "member": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "user",
+              "role",
+              "joinedAt"
+            ],
+            "properties": {
+              "user": {
+                "$ref": "#/components/schemas/PublicUser"
+              },
+              "role": {
+                "enum": [
+                  "OWNER",
+                  "MEMBER"
+                ]
+              },
+              "joinedAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      },
+      "Continuation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "afterConversationId",
+          "afterMemberUserId"
+        ],
+        "properties": {
+          "afterConversationId": {
+            "type": "string",
+            "description": "Last returned conversation UUID if hasMore; empty at terminal."
+          },
+          "afterMemberUserId": {
+            "type": "string",
+            "description": "Last returned member UUID if hasMore; empty at terminal."
+          }
+        }
+      },
+      "ConversationPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requestId",
+          "items",
+          "hasMore",
+          "next"
+        ],
+        "properties": {
+          "requestId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/MemberView"
+            }
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "next": {
+            "$ref": "#/components/schemas/Continuation"
+          }
+        }
+      }
     }
   },
-  "x-user-events": {"transaction": "same datasource and transaction as group, initial members and immutable CREATE receipt", "locking": "all initial recipients locked in PostgreSQL UUID order before any user cursor allocation; authoritative session checked after waiting and before transaction completion", "conversation.changed": {"subjectId": "conversationId", "revision": "persisted conversation revision", "recipients": "each initial member"}, "membership.changed": {"subjectId": "conversationId", "userId": "affected initial member, distinct from recipient identity", "revision": "persisted affected membership revision", "recipients": "each initial member for each affected initial member"}, "replay": "no new events"}
+  "x-user-events": {
+    "transaction": "same datasource and transaction as group, initial members and immutable CREATE receipt",
+    "locking": "all initial recipients locked in PostgreSQL UUID order before any user cursor allocation; authoritative session checked after waiting and before transaction completion",
+    "conversation.changed": {
+      "subjectId": "conversationId",
+      "revision": "persisted conversation revision",
+      "recipients": "each initial member"
+    },
+    "membership.changed": {
+      "subjectId": "conversationId",
+      "userId": "affected initial member, distinct from recipient identity",
+      "revision": "persisted affected membership revision",
+      "recipients": "each initial member for each affected initial member"
+    },
+    "replay": "no new events"
+  }
 }

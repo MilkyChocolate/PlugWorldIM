@@ -1,0 +1,17 @@
+{
+  "description": "Synthetic A/B/C fixture. Obtain generated conversationId and requestId from real HTTP responses; do not treat these examples as execution evidence.",
+  "users": {
+    "A": "10000000-0000-0000-0000-000000000001",
+    "B": "80000000-0000-0000-0000-000000000002",
+    "C": "f0000000-0000-0000-0000-000000000003"
+  },
+  "steps": [
+    "Seed current sessions and A-B/A-C friendship with production Social.",
+    "A creates group with B; C is absent, cannot invite into or see this group.",
+    "A adds C with new requestId: 200, added=[C]; final A/B/C each receive conversation.changed and membership.changed userId=C.",
+    "Replay identical key/targets: same added and timestamp, no extra events.",
+    "C now sees all active A/B/C member rows. Message/history permission checks are consumer integration work.",
+    "Paginate every current DIRECT/GROUP member row by conversationId/member.user.userId to terminal.",
+    "If a cursor boundary is removed or no longer visible, 400; restart from start. Pages are current, not frozen across concurrent writes."
+  ]
+}
