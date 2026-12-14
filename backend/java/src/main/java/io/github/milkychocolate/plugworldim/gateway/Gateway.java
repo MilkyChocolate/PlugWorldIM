@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.*;
 import io.github.milkychocolate.plugworldim.auth.*;
 import io.github.milkychocolate.plugworldim.config.Config;
+import io.github.milkychocolate.plugworldim.core.im.Messages;
 import io.github.milkychocolate.plugworldim.gateway.persistence.GatewaySessionMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
@@ -33,7 +34,10 @@ public final class Gateway implements WebSocketConfigurer, DisposableBean {
     private final GatewaySessionMapper sessions;
     private final Tokens tokens;
     private final HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
-    private final Map<WebSocketSession,Tokens.Claims> bound=new ConcurrentHashMap<>();
+    private record Binding(Tokens.Claims claims, String token) {
+        @Override public String toString() { return "Binding[redacted]"; }
+    }
+    private final Map<WebSocketSession,Binding> bound=new ConcurrentHashMap<>();
 
     public Gateway(Config config,GatewaySessionMapper sessions){this.config=config;this.sessions=sessions;this.tokens=new Tokens(config.signingKey());}
 
@@ -98,18 +102,18 @@ public final class Gateway implements WebSocketConfigurer, DisposableBean {
             LOG.warn("Invalid payload on session.revoked");
             return;
         }
-        bound.forEach((socket, claims) -> {
-            if (id.equals(claims.sessionId())) revoke(socket, claims, reason);
+        bound.forEach((socket, binding) -> {
+            if (id.equals(binding.claims().sessionId())) revoke(socket, binding, reason);
         });
     }
 
-    private void revoke(WebSocketSession socket, Tokens.Claims claims, String reason) {
+    private void revoke(WebSocketSession socket, Binding binding, String reason) {
         synchronized (socket) {
-            if (!bound.remove(socket, claims)) return;
+            if (!bound.remove(socket, binding)) return;
             try {
                 try {
                     send(socket, "session.revoked", UUID.randomUUID().toString(),
-                            Map.of("sessionId", claims.sessionId(), "reason", reason));
+                            Map.of("sessionId", binding.claims().sessionId(), "reason", reason));
                 } finally {
                     socket.close();
                 }
@@ -121,7 +125,7 @@ public final class Gateway implements WebSocketConfigurer, DisposableBean {
 
     @Scheduled(fixedDelay=1000) public void reconcile()throws IOException{
         for(var entry:bound.entrySet()){
-            try{validate(entry.getValue());}
+            try{validate(entry.getValue().claims());}
             catch(ApiFailure revoked){
                 if("AUTH_TOKEN_EXPIRED".equals(revoked.code)){
                     synchronized(entry.getKey()){
@@ -130,10 +134,10 @@ public final class Gateway implements WebSocketConfigurer, DisposableBean {
                     }
                     continue;
                 }
-                var claims=entry.getValue();String reason=sessions.findRevocationReason(UUID.fromString(claims.userId()),UUID.fromString(claims.sessionId()));
+                var claims=entry.getValue().claims();String reason=sessions.findRevocationReason(UUID.fromString(claims.userId()),UUID.fromString(claims.sessionId()));
                 if(reason==null)reason="REVOKED";
                 if(!REVOCATION_REASONS.contains(reason))throw new IllegalStateException("Invalid revocation reason");
-                revoke(entry.getKey(),claims,reason);
+                revoke(entry.getKey(),entry.getValue(),reason);
             }
         }
     }
@@ -141,8 +145,79 @@ public final class Gateway implements WebSocketConfigurer, DisposableBean {
     private static void send(WebSocketSession socket,String type,String id,Object payload)throws IOException{
         synchronized(socket){socket.sendMessage(new TextMessage(JSON.writeValueAsString(Map.of("protocolVersion","1.0","type",type,"requestId",id,"payload",payload))));}
     }
+    private void dispatch(WebSocketSession socket, Binding binding, String id, JsonNode frame, byte[] raw)
+            throws IOException, InterruptedException {
+        Messages.SendRequest input;
+        try {
+            input = Messages.validate(JSON.convertValue(frame, Object.class));
+        } catch (Messages.InvalidMessage invalid) {
+            send(socket, "message.ack", id, rejection(invalid.code()));
+            return;
+        }
+        var request = HttpRequest.newBuilder(URI.create(config.coreUrl).resolve("/internal/messages/send"))
+                .timeout(Duration.ofSeconds(10)).header("Content-Type", "application/json")
+                .header("Authorization", "Bearer " + binding.token())
+                .POST(HttpRequest.BodyPublishers.ofByteArray(raw)).build();
+        // A lost response may follow a committed transaction. Never convert it to a rejection.
+        var reply = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+        synchronized (socket) {
+            if (bound.get(socket) == binding && socket.isOpen()) acknowledge(socket, id, input, reply);
+        }
+    }
+
+    private void acknowledge(WebSocketSession socket, String id, Messages.SendRequest input,
+                             HttpResponse<byte[]> reply) throws IOException {
+        if (reply.statusCode() >= 500 || reply.body().length > 4096) {
+            socket.close(CloseStatus.SERVER_ERROR);
+            return;
+        }
+        JsonNode body;
+        try {
+            body = JSON.readTree(reply.body());
+        } catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
+            socket.close(CloseStatus.SERVER_ERROR);
+            return;
+        }
+        if (reply.statusCode() != 200) {
+            String code = body.path("code").asText();
+            if (reply.statusCode() == 401 && Set.of("AUTH_REQUIRED", "AUTH_TOKEN_INVALID", "AUTH_TOKEN_EXPIRED",
+                    "AUTH_SESSION_REVOKED", "AUTH_SESSION_EPOCH_STALE", "AUTH_CLIENT_TYPE_MISMATCH").contains(code)) {
+                reject(socket, "message.ack", id, code);
+            } else if ((reply.statusCode() == 400 && code.equals("VALIDATION_FAILED"))
+                    || (reply.statusCode() == 403 && code.equals("AUTHORIZATION_DENIED"))
+                    || (reply.statusCode() == 409 && code.equals("MESSAGE_REQUEST_CONFLICT"))) {
+                send(socket, "message.ack", id, rejection(code));
+            } else {
+                socket.close(CloseStatus.SERVER_ERROR);
+            }
+            return;
+        }
+        var seq = body.path("seq");
+        if (!input.requestId().toString().equals(body.path("requestId").textValue())
+                || !input.conversationId().toString().equals(body.path("conversationId").textValue())
+                || !seq.isIntegralNumber() || !seq.canConvertToLong() || seq.longValue() < 1
+                || !body.path("messageId").isTextual() || !body.path("createdAt").isTextual()) {
+            socket.close(CloseStatus.SERVER_ERROR);
+            return;
+        }
+        var message = body.get("messageId").textValue();
+        Instant created;
+        try {
+            if (!UUID.fromString(message).toString().equals(message)) throw new IllegalArgumentException();
+            created = Instant.parse(body.get("createdAt").textValue());
+        } catch (IllegalArgumentException | DateTimeException invalid) {
+            socket.close(CloseStatus.SERVER_ERROR);
+            return;
+        }
+        send(socket, "message.ack", id, Map.of("status", "committed", "conversationId", input.conversationId(),
+                "messageId", message, "seq", seq.longValue(), "createdAt", created.toString()));
+    }
+
+    private static Object rejection(String code) {
+        return Map.of("status","rejected","error",Map.of("code",code,"message","Request rejected."));
+    }
     private void reject(WebSocketSession socket,String type,String id,String code)throws IOException{
-        try{send(socket,type,id,Map.of("status","rejected","error",Map.of("code",code,"message","Request rejected.")));}
+        try{send(socket,type,id,rejection(code));}
         finally{bound.remove(socket);socket.close();}
     }
     @Override public void destroy()throws Exception{
@@ -156,35 +231,37 @@ public final class Gateway implements WebSocketConfigurer, DisposableBean {
         @Override protected void handleTextMessage(WebSocketSession socket,TextMessage message)throws Exception{
             JsonNode e;
             try{e=JSON.readTree(message.getPayload());}catch(com.fasterxml.jackson.core.JsonProcessingException invalid){socket.close(CloseStatus.BAD_DATA);return;}
-            if(e==null||!e.isObject()||e.size()!=4||!e.path("protocolVersion").asText().equals("1.0")||!e.path("type").isTextual()
+            if(e==null||!e.isObject()||e.size()!=4||!"1.0".equals(e.path("protocolVersion").textValue())||!e.path("type").isTextual()
                     ||!e.path("payload").isObject()||!e.path("requestId").asText().matches("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")){
                 socket.close(CloseStatus.BAD_DATA);return;
             }
             String type=e.get("type").textValue(),id=e.get("requestId").textValue();JsonNode payload=e.get("payload");
+            Binding current;
             synchronized(socket){
-                var current=bound.get(socket);
+                current=bound.get(socket);
                 if(type.equals("ping")||type.equals("pong")){
                     if(!payload.isEmpty()){socket.close(CloseStatus.BAD_DATA);return;}
-                    if(current!=null)try{validate(current);}catch(ApiFailure rejected){bound.remove(socket);socket.close();return;}
+                    if(current!=null)try{validate(current.claims());}catch(ApiFailure rejected){bound.remove(socket);socket.close();return;}
                     if(type.equals("ping"))send(socket,"pong",id,Map.of());return;
                 }
                 if(type.equals("auth.bind")){
                     if(current!=null||payload.size()!=1||!payload.path("accessToken").isTextual()){reject(socket,"auth.ack",id,"VALIDATION_FAILED");return;}
                     try{
-                        var claims=tokens.parse(payload.get("accessToken").textValue());bound.put(socket,claims);
+                        String token=payload.get("accessToken").textValue();
+                        var claims=tokens.parse(token);bound.put(socket,new Binding(claims,token));
                         try{validate(claims);send(socket,"auth.ack",id,Map.of("status","bound","userId",claims.userId(),"sessionId",claims.sessionId(),"clientType",claims.clientType(),"sessionEpoch",claims.epoch()));}
                         catch(Exception failure){bound.remove(socket);throw failure;}
                     }catch(ApiFailure rejected){reject(socket,"auth.ack",id,rejected.code);}
                     return;
                 }
-                if(type.equals("message.send")){
-                    if(current==null){reject(socket,"message.ack",id,"AUTH_REQUIRED");return;}
-                    try{validate(current);}catch(ApiFailure rejected){reject(socket,"message.ack",id,rejected.code);return;}
-                    // Message dispatch is provided by PW-06. Never acknowledge an uncommitted message.
-                    socket.close(CloseStatus.SERVER_ERROR);return;
-                }
-                socket.close(CloseStatus.BAD_DATA);
+                if(!type.equals("message.send")){socket.close(CloseStatus.BAD_DATA);return;}
+                if(current==null){reject(socket,"message.ack",id,"AUTH_REQUIRED");return;}
+                try{validate(current.claims());}catch(ApiFailure rejected){reject(socket,"message.ack",id,rejected.code);return;}
             }
+            // Do not delay revocation while waiting for Core to commit.
+            byte[] raw = message.asBytes();
+            if(raw.length > 65536){socket.close(CloseStatus.TOO_BIG_TO_PROCESS);return;}
+            dispatch(socket, current, id, e, raw);
         }
     }
 }
