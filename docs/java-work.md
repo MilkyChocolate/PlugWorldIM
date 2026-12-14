@@ -2,6 +2,21 @@
 
 负责人：Anran-code。工作关联：[#1 PW-03](https://github.com/MilkyChocolate/PlugWorldIM/issues/1) 及子任务 #3–#8。本批采用作者自查，未记为独立评审。
 
+## 2026-12-15 同步、消息入口与 Java 验证
+
+本轮对应 [#5](https://github.com/MilkyChocolate/PlugWorldIM/issues/5) 和 [#8](https://github.com/MilkyChocolate/PlugWorldIM/issues/8)，详细决策见[乙的五阶段记录](ai4se/yi/gateway-integration.md)。
+
+| 交付 | 已验证 | 后续工作 |
+| --- | --- | --- |
+| [#57](https://github.com/MilkyChocolate/PlugWorldIM/pull/57) 与 [#58](https://github.com/MilkyChocolate/PlugWorldIM/pull/58) | 周期发布、恢复补发、停止顺序、登录与退出并发保护 | 协助丁验证同步读侧的稳定分页 |
+| [#62](https://github.com/MilkyChocolate/PlugWorldIM/pull/62) | 两条同步入口校验请求和身份，按用户验签，数据库查询未提供时返回 503 | #14 注入 SyncHttp.Queries，验证实际成员权限、分页与失权语义 |
+| [#63](https://github.com/MilkyChocolate/PlugWorldIM/pull/63) | WebSocket 身份绑定、转发、请求与回执关联、拒绝及不确定结果处理 | #13 合入后注册 MessageHttp.Sender，联验消息投递与 #15 重试 |
+| [Java 验证命令](../backend/java/README.md) | 构建、真实数据库和 NATS 测试、打包运行、报告计数与制品摘要 | 甲确认 CI 工作流接入 |
+
+在 `f469e1f` 使用真实桌面工作区代码和 SDK 连接临时 HTTPS/WSS 入口，三次绑定覆盖登录、刷新换连接和再次登录。登录替换触发旧工作区的 `auth.replaced` 状态。Tauri IPC 使用内存凭据和 SQLite 适配。Windows 安装版、实际 UI 渲染与该版本的同步查询均未验收。
+
+消息事务草稿的隔离联测与主线测试分别记录。主线暂时没有生产消息发送服务、接收方消息推送和数据库增量查询。下方按当时版本保留部署结果。
+
 ## 2026-12-14 容器与 HTTPS/WSS 验收
 
 乙在 `34e2866` 上验证 [#8](https://github.com/MilkyChocolate/PlugWorldIM/issues/8)。使用 WSL 2 Ubuntu 22.04、隔离网络、Docker Engine 29.10.2 和 Compose 5.8.1，按 [部署说明](../deploy/README.md) 生成独立配置。构建时通过临时代理访问依赖服务，Java 和迁移镜像分别用仓库 Dockerfile 构建，再用原 Compose 配置启动。未改动 Compose、Caddy、迁移脚本或系统证书信任库。
