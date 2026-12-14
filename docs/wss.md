@@ -1,6 +1,6 @@
 # 消息 WSS 接口与接线约定
 
-状态：请求校验已实现；以下事务、ACK 和推送行为为接线要求，尚未完成集成验证。
+状态：请求校验与消息事务核心已实现，并在正式数据库迁移下完成隔离测试；WSS 接线、提交后 ACK 和生产投递尚未完成集成验证。
 
 入口为 `wss://localhost:8443/v1/ws`。先完成 TLS/WebSocket 握手，再通过 auth.bind/auth.ack 绑定会话。令牌仅放在 auth.bind 的 payload 中，不放进 URL。Gateway/鉴权由乙负责。
 
@@ -20,7 +20,7 @@
 
 各层字段必须完整且不得增加字段。ID 使用完整 UUID 字符串。文本长度为 1–4096 个 Unicode 码点，不以 UTF-16 长度计数；保留空白与换行，不自动 trim。发送者从已认证会话取得，请求不能提供 senderId。
 
-JSON 解码后调用 `Messages.validate`，得到 requestId、conversationId 和 text。该方法只验证请求，不能证明会话有效、成员有权限或数据已持久化。`Messages.InvalidMessage` 对应 VALIDATION_FAILED，错误信息不包含消息正文。JSON 语法、重复键、帧大小限制由入口负责；不得捕获所有异常并伪装成参数错误。
+JSON 解码后调用 `Messages.validate`，得到 requestId、conversationId 和 text，再由 `MessageService.send` 使用已绑定会话的访问令牌提交事务。`Messages.validate` 只验证请求，不能证明会话有效、成员有权限或数据已持久化。`Messages.InvalidMessage` 对应 VALIDATION_FAILED，错误信息不包含消息正文。JSON 语法、重复键、帧大小限制由入口负责；不得捕获所有异常并伪装成参数错误。
 
 ## 事务、重试与投递
 
@@ -32,6 +32,8 @@ JSON 解码后调用 `Messages.validate`，得到 requestId、conversationId 和
 
 Outbox 发布 message.created，payload 包含 conversationId、messageId、senderId、seq、createdAt、content。发布确认后才标记数据库记录；发布成功但数据库提交失败可能导致重投。客户端按消息标识去重，断线后通过同步补齐。不得宣称恰好一次投递。
 
-## 待集成验证
+## 验证边界
 
-并发重试、成员退出、事务回滚、提交后丢 ACK、NATS 失败恢复、Gateway 实际发帧均 NOT_RUN。当前纯 JDK 测试仅证明输入校验，不替代数据库或端到端验收。
+正式 PostgreSQL 迁移下的隔离测试已覆盖同请求并发重试、不同请求并发序号、非成员及撤销会话拒绝、消息或事件写入失败后的事务回滚。服务方法返回时事务已经提交，入口仍须在返回后发送 ACK。
+
+成员退出与发送的并发竞态、提交后丢 ACK、NATS 失败恢复、Gateway 实际发帧及桌面客户端操作均 NOT_RUN；数据库隔离测试不替代端到端验收。
