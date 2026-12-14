@@ -45,6 +45,8 @@ class RoleAssemblyTest {
                     assertThat(settings.getLocalCacheScope()).isEqualTo(LocalCacheScope.STATEMENT);
                     assertThat(settings.isCacheEnabled()).isFalse();
                     if (role == ServiceRole.CORE) {
+                        assertThat(context).hasSingleBean(io.github.milkychocolate.plugworldim.auth.RevocationWriter.class)
+                                .hasSingleBean(io.github.milkychocolate.plugworldim.core.im.SpringRevocationTransactions.class);
                         assertThat(context).hasSingleBean(UserMapper.class).doesNotHaveBean(GatewaySessionMapper.class);
                         assertThat(settings.hasStatement(UserMapper.class.getName() + ".findById")).isTrue();
                         assertThat(settings.hasStatement(GatewaySessionMapper.class.getName() + ".findSlot")).isFalse();
@@ -52,6 +54,8 @@ class RoleAssemblyTest {
                         assertThat(manager.getDataSource()).isSameAs(context.getBean(DataSource.class));
                         assertThat(context.getBean(TransactionTemplate.class).getTransactionManager()).isSameAs(manager);
                     } else {
+                        assertThat(context).doesNotHaveBean(io.github.milkychocolate.plugworldim.auth.RevocationWriter.class)
+                                .doesNotHaveBean(io.github.milkychocolate.plugworldim.core.im.SpringRevocationTransactions.class);
                         assertThat(context).hasSingleBean(GatewaySessionMapper.class).doesNotHaveBean(UserMapper.class);
                         assertThat(context).doesNotHaveBean(DataSourceTransactionManager.class).doesNotHaveBean(TransactionTemplate.class);
                         assertThat(settings.hasStatement(GatewaySessionMapper.class.getName() + ".findSlot")).isTrue();

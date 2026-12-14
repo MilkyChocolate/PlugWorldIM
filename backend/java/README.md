@@ -4,7 +4,7 @@
 
 当前实现包含角色装配、注册、登录、本人资料、用户名搜索、刷新凭据轮换和会话校验。Gateway 提供鉴权 HTTP 转发、WebSocket 身份绑定、心跳及数据库轮询撤销检查。文本消息转发、NATS 实时推送及完整部署仍在后续任务中。
 
-退出与替换登录必须在同一事务写入撤销事件。Core 通过 `RevocationWriter` 接入丁的 Outbox；当前尚未提供生产适配 Bean。没有该 Bean 时，这两项操作明确失败并回滚，不会假装撤销成功。初次登录、刷新及读取可以独立验证。
+退出与替换登录在同一事务写入撤销事件。Core 入口显式导入 `OutboxConfiguration`，通过 `RevocationWriter` 使用生产 `TransactionalSessionOutbox`；Gateway 不加载写入器。任一事件写入失败都会回滚会话变更。部署前须执行正式数据库迁移。当前尚未启动 NATS 后台发布任务，事件保留为待发布记录；Gateway 仍通过数据库复核会话。
 
 ## 构建与测试
 
