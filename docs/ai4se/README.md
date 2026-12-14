@@ -69,6 +69,6 @@ main 保护已通过真实 API 写入和回读验证，初始化 Bootstrap 的�
 
 ## 2026-12-14 · PW-01 好友与成员事件
 
-- 甲要求完成当前可执行任务，授权在 [#19](https://github.com/MilkyChocolate/PlugWorldIM/issues/19#issuecomment-7688727990)、[#23](https://github.com/MilkyChocolate/PlugWorldIM/issues/23#issuecomment-7688725010)、[#24](https://github.com/MilkyChocolate/PlugWorldIM/issues/24#issuecomment-7688741673) 回复客户端意见并经 PR 更新 #9。Codex（GPT-6）对照已合入的 `5c54d61` 与两个未合入候选，保留原模块分工。
+- 甲要求完成当前可执行任务，授权在 [#19](https://github.com/MilkyChocolate/PlugWorldIM/issues/19#issuecomment-7688727990)、[#23](https://github.com/MilkyChocolate/PlugWorldIM/issues/23#issuecomment-7688725010)、[#24](https://github.com/MilkyChocolate/PlugWorldIM/issues/24#issuecomment-7688741673) 回复客户端意见并经 PR 更新 #9。Codex（GPT-6）先核对 `5c54d61` 和两个候选，在 #38 合入后同步到 `88d25bd`，保留原模块分工。
 - 采用 `friendshipId` 为私聊 ID 别名的提案。AI 用单条分页检查“等待两个通知同时出现”的风险，建议按事件种类独立恢复快照。甲侧明确成员版本按账号、种类、会话和受影响成员分别比较，保留丁对同步响应字段的确认权。
 - [11 项临时 SQLite 实验](../desktop-inventory.md)用于检验消费规则和失败回滚。甲复测 [#38](https://github.com/MilkyChocolate/PlugWorldIM/pull/38) 的默认装配与 [#42](https://github.com/MilkyChocolate/PlugWorldIM/pull/42) 的事务核心，分别记录结果。部署验证发现临时目录嵌套、固定镜像拉取和数据库诊断语言问题，处置和限制见[复测记录](../inventory.md)。以上证据均不替代真实桌面联调。

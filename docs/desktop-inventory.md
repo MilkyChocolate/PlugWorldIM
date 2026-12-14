@@ -75,7 +75,7 @@
 
 此前在 `6df876f` 使用测试适配器时，记录写入 `test_revocations`，[Gateway 查询](../backend/java/src/main/resources/mappers/gateway/GatewaySessionMapper.xml)从 `user_sync_events` 读取不到原因，两次通知均为兜底值 `REVOKED`。换用真实写入器后，Gateway 轮询可从用户事件中读到具体原因。若通知重复到达，已处理会话不得重复清理或影响其他会话。
 
-2026-12-14，甲在 [#38 候选 `b2f4566`](https://github.com/MilkyChocolate/PlugWorldIM/commit/b2f4566cb0dff51ec07171b61a3a9985a01dbea8) 移除临时程序对 `OutboxConfiguration` 的显式导入，核对默认 Core 确实加载 `TransactionalSessionOutbox`，以上 12 项再次通过。两轮均使用回环 HTTP/WS，未经过 NATS 或 Caddy。Windows 安全存储、界面提示、实际账号切换及 HTTPS/WSS 联调仍为 NOT_RUN。
+2026-12-14，甲在 [#38 初测候选 `b2f4566`](https://github.com/MilkyChocolate/PlugWorldIM/commit/b2f4566cb0dff51ec07171b61a3a9985a01dbea8) 和合并后的 main `88d25bd` 上移除临时程序对 `OutboxConfiguration` 的显式导入，核对默认 Core 确实加载 `TransactionalSessionOutbox`，以上 12 项再次通过。各轮均使用回环 HTTP/WS，未经过 NATS 或 Caddy。Windows 安全存储、界面提示、实际账号切换及 HTTPS/WSS 联调仍为 NOT_RUN。
 
 ### 丁 · SDK 对接答复
 

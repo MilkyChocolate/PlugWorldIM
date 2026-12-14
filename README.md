@@ -19,7 +19,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-bootstrap.ps1
 
 脚本检查协作文件、唯一任务/验收编号、相对链接及 Git 索引中的禁止路径。退出码 0 表示初始化结构检查通过，不代表产品功能通过。隔离副本负例与干净检出结果见 [验证记录](docs/bootstrap-validation.md)。
 
-CI 使用 PowerShell 7 运行初始化检查。main 的 [Bootstrap 作业](https://github.com/MilkyChocolate/PlugWorldIM/actions/runs/49143459218)已在 `5c54d61` 通过。后续变更仍需在最终候选提交重新检查。
+CI 使用 PowerShell 7 运行初始化检查。main 的 [Bootstrap 作业](https://github.com/MilkyChocolate/PlugWorldIM/actions/runs/49221685335)已在 `88d25bd` 通过。后续变更仍需在最终候选提交重新检查。
 
 ### Java 鉴权与会话
 
@@ -29,7 +29,7 @@ CI 使用 PowerShell 7 运行初始化检查。main 的 [Bootstrap 作业](https
 mvn -B -f backend/java/pom.xml clean verify
 ```
 
-见 [Java 服务说明](backend/java/README.md)、[Outbox 接线](backend/java/OUTBOX.md)和[客户端接口核对](docs/desktop-inventory.md)。部分测试使用最小 Schema，鉴权与撤销集成测试还在隔离库执行[正式 DDL](contracts/database/README.md)并显式加载写入器。默认服务入口、NATS 调度与消费、Caddy HTTPS/WSS 仍需联调。
+见 [Java 服务说明](backend/java/README.md)、[Outbox 接线](backend/java/OUTBOX.md)和[客户端接口核对](docs/desktop-inventory.md)。部分测试使用最小 Schema，鉴权与撤销集成测试还在隔离库执行[正式 DDL](contracts/database/README.md)。默认 Core 已加载撤销写入器。NATS 调度与消费、Caddy HTTPS/WSS 仍需联调。
 
 ### 消息与同步组件
 
