@@ -19,7 +19,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Configuration(proxyBeanMethods = false)
 @EnableAutoConfiguration(exclude = {DataSourceAutoConfiguration.class, MybatisAutoConfiguration.class})
-@Import({PersistenceConfiguration.class, HealthController.class, CoreAuth.class})
+@Import({PersistenceConfiguration.class, HealthController.class, CoreAuth.class,
+        io.github.milkychocolate.plugworldim.core.im.OutboxConfiguration.class})
 @MapperScan(basePackageClasses = UserMapper.class)
 public class CoreApplication {
     @Bean AuthService authService(UserMapper users, SessionMapper sessions, TransactionTemplate transaction,

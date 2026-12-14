@@ -38,6 +38,9 @@ class AuthPostgresTest {
             var file=ConfigTest.write(directory,Map.of("postgresPort",postgres.getPort(),"postgresUser","postgres","postgresDatabase","postgres"));
             config=Config.read(file.toString());
             var app=Main.application(ServiceRole.CORE,config,0);
+            // This suite deliberately injects event failures; production wiring is tested separately.
+            app.addInitializers(c->c.addBeanFactoryPostProcessor(factory->
+                    factory.getBeanDefinition("sessionOutbox").setAutowireCandidate(false)));
             app.addInitializers(c->c.getBeanFactory().registerSingleton("testRevocationWriter",(RevocationWriter)(id,user,session,reason)->{
                 if(!TransactionSynchronizationManager.isActualTransactionActive())throw new IllegalStateException("Missing transaction");
                 if(eventMode.get()==1)throw new IllegalStateException("Injected event failure");
