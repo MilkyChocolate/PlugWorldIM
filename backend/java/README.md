@@ -2,7 +2,9 @@
 
 本模块使用 Java 21、Spring Boot 3.5.16、MyBatis Starter 3.0.5。一个可执行 JAR 提供 `gateway`、`core` 两种角色，采用标准 Maven 源码、测试和资源目录。
 
-当前实现包含角色装配、注册、登录、本人资料、用户名搜索、刷新凭据轮换和会话校验。Core 默认装配好友服务，Gateway 转发好友列表和加好友请求。Gateway 另提供鉴权 HTTP 转发、WebSocket 身份绑定、心跳、NATS 撤销通知及数据库轮询检查。文本消息转发及完整部署仍待联调。
+当前实现包含角色装配、注册、登录、本人资料、用户名搜索、刷新凭据轮换和会话校验。Core 默认装配好友及群组服务，Gateway 转发好友列表、加好友、建群、加群成员和会话成员分页请求。Gateway 另提供鉴权 HTTP 转发、WebSocket 身份绑定、心跳、NATS 撤销通知及数据库轮询检查。文本消息转发及完整部署仍待联调。
+
+群组接口包括 `POST /v1/groups`、`POST /v1/groups/{conversationId}/members` 和 `GET /v1/conversations`。Gateway 转发 Bearer、JSON 和原始查询参数，Core 校验会话和成员资格，并按请求编号处理写入重试。字段及分页游标见 [群组 HTTP 契约](../../contracts/http/groups.openapi.json)。
 
 退出与替换登录在同一事务写入撤销事件。Core 入口显式导入 `OutboxConfiguration`，通过 `RevocationWriter` 使用生产 `TransactionalSessionOutbox`。Gateway 不加载写入器。任一事件写入失败都会回滚会话变更。部署前须执行正式数据库迁移。
 
@@ -28,7 +30,7 @@ mvn -B -f backend/java/pom.xml "-Dnats.server=$((Get-Command nats-server).Source
 
 ### 验证打包后的双角色
 
-上一步构建成功后，用同一个可执行 JAR 启动两个独立的 Java 进程。测试使用临时 PostgreSQL 和 NATS，执行正式角色初始化、迁移和授权，检查 Mapper 资源、两端健康状态、经 Gateway 注册和登录、WebSocket 绑定及退出撤销。测试结束后清理进程。使用绝对路径也可以验证其他构建目录中的制品。
+上一步构建成功后，用同一个可执行 JAR 启动两个独立的 Java 进程。测试使用临时 PostgreSQL 和 NATS，执行正式角色初始化、迁移和授权，检查 Mapper 资源、两端健康状态、经 Gateway 注册和登录、好友与群组操作、WebSocket 绑定及退出撤销。测试结束后清理进程。使用绝对路径也可以验证其他构建目录中的制品。
 
 ```powershell
 $jar = (Resolve-Path 'backend/java/target/plugworldim-server-0.1.0-SNAPSHOT.jar').Path

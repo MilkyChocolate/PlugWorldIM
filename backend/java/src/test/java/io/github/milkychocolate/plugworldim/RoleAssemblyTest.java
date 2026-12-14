@@ -2,6 +2,9 @@ package io.github.milkychocolate.plugworldim;
 
 import io.github.milkychocolate.plugworldim.config.Config;
 import io.github.milkychocolate.plugworldim.core.CoreApplication;
+import io.github.milkychocolate.plugworldim.core.im.Groups;
+import io.github.milkychocolate.plugworldim.core.im.GroupsHttp;
+import io.github.milkychocolate.plugworldim.core.persistence.GroupMapper;
 import io.github.milkychocolate.plugworldim.core.persistence.UserMapper;
 import io.github.milkychocolate.plugworldim.gateway.GatewayApplication;
 import io.github.milkychocolate.plugworldim.gateway.persistence.GatewaySessionMapper;
@@ -46,6 +49,8 @@ class RoleAssemblyTest {
                     assertThat(settings.getLocalCacheScope()).isEqualTo(LocalCacheScope.STATEMENT);
                     assertThat(settings.isCacheEnabled()).isFalse();
                     if (role == ServiceRole.CORE) {
+                        assertThat(context).hasSingleBean(Groups.class).hasSingleBean(GroupsHttp.class)
+                                .hasSingleBean(GroupMapper.class);
                         assertThat(context).hasSingleBean(io.github.milkychocolate.plugworldim.auth.RevocationWriter.class)
                                 .hasSingleBean(io.github.milkychocolate.plugworldim.core.im.SpringRevocationTransactions.class);
                         assertThat(context).hasSingleBean(UserMapper.class).doesNotHaveBean(GatewaySessionMapper.class);
@@ -55,6 +60,8 @@ class RoleAssemblyTest {
                         assertThat(manager.getDataSource()).isSameAs(context.getBean(DataSource.class));
                         assertThat(context.getBean(TransactionTemplate.class).getTransactionManager()).isSameAs(manager);
                     } else {
+                        assertThat(context).doesNotHaveBean(Groups.class).doesNotHaveBean(GroupsHttp.class)
+                                .doesNotHaveBean(GroupMapper.class);
                         assertThat(context).doesNotHaveBean(io.github.milkychocolate.plugworldim.auth.RevocationWriter.class)
                                 .doesNotHaveBean(io.github.milkychocolate.plugworldim.core.im.SpringRevocationTransactions.class);
                         assertThat(context).hasSingleBean(GatewaySessionMapper.class).doesNotHaveBean(UserMapper.class);
