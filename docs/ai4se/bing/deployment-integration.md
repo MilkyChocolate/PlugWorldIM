@@ -27,6 +27,6 @@ AI 建议复用已有 `backend/java/verify-deployment.py`，新增隔离 Compose
 
 ## 交付与边界
 
-本轮分支 `feat/pw-02-data-deploy-integration`。提交与 PR 链接由主代理在最终候选形成后补充。当前仍为候选实现，不声称已合并或完成全部 #22。
+本轮分支 `feat/pw-02-data-deploy-integration`。主代理先形成首笔提交，再 fetch/rebase：甲的 PR #59 已进入 main `84f2b84`，只涉及桌面、SDK 与共享文档，本轮同步无冲突，候选为 `12cf3562ff68192eef5525ecd5e8380c633fb38c`。这只记录当前候选，不预先声称提交已公开；PR 链接及后续验证结果由主代理补充。当前不声称已合并或完成全部 #22。
 
 Java 镜像内可执行健康探针和两角色 Compose healthcheck 尚未交付，BLOCKED；Windows 安装版 Rust/WebView2 信任验收 NOT_RUN；消息/同步与 ACK 场景不属于本轮六项验收结果。文档只提供当前部署公开根证书指纹核对和重建后复核步骤，不安装系统信任，不上传证书或私钥。GPT 辅助自查不是其他成员独立批准，最终取舍与合并责任仍由负责人承担。
