@@ -11,6 +11,9 @@ import io.github.milkychocolate.plugworldim.core.persistence.MessageMapper;
 import io.github.milkychocolate.plugworldim.core.persistence.UserMapper;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.milkychocolate.plugworldim.core.MessageHttp;
+import java.net.URI;
+import java.net.http.HttpClient;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -23,6 +26,7 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.mybatis.spring.SqlSessionTemplate;
@@ -205,5 +209,36 @@ class MessagePostgresTest {
         assertThatThrownBy(publisher::publishBatch).isInstanceOf(IllegalStateException.class);
         assertThat(sends).hasValue(0);
         assertThat(db.queryForObject("SELECT published_at IS NULL FROM outbox_events",Boolean.class)).isTrue();
+    }
+
+    @Test void defaultGatewayAcknowledgesCommittedSendAndReplay() throws Exception {
+        var f=fixture();
+        assertThat(context.getBean(MessageHttp.Sender.class)).isNotNull();
+        int corePort=((ServletWebServerApplicationContext)context).getWebServer().getPort();
+        var gatewayFile=ConfigTest.write(directory,Map.of("postgresPort",pg.getPort(),
+                "postgresUser","postgres","postgresDatabase","postgres",
+                "coreUrl","http://127.0.0.1:"+corePort));
+        try(var gateway=Main.application(ServiceRole.GATEWAY,Config.read(gatewayFile.toString()),0).run();
+            var http=HttpClient.newHttpClient()) {
+            int port=((ServletWebServerApplicationContext)gateway).getWebServer().getPort();
+            var listener=new AuthPostgresTest.Listener();
+            var socket=http.newWebSocketBuilder()
+                    .buildAsync(URI.create("ws://127.0.0.1:"+port+"/v1/ws"),listener).join();
+            try {
+                socket.sendText(AuthPostgresTest.frame("auth.bind",Map.of("accessToken",f.token())),true).join();
+                assertThat(listener.next()).contains("auth.ack","bound");
+                String frame=AuthPostgresTest.frame("message.send",Map.of("conversationId",f.conversation(),
+                        "content",Map.of("kind","TEXT","text","gateway test")));
+                socket.sendText(frame,true).join();
+                var first=new ObjectMapper().readTree(listener.next());
+                assertThat(first.path("type").asText()).isEqualTo("message.ack");
+                assertThat(first.path("payload").path("status").asText()).isEqualTo("committed");
+                socket.sendText(frame,true).join();
+                var second=new ObjectMapper().readTree(listener.next());
+                assertThat(second.path("payload")).isEqualTo(first.path("payload"));
+                assertThat(db.queryForObject("SELECT count(*) FROM messages",Integer.class)).isEqualTo(1);
+                assertThat(db.queryForObject("SELECT count(*) FROM outbox_events WHERE event_type='message.created'",Integer.class)).isEqualTo(1);
+            } finally {socket.abort();}
+        }
     }
 }

@@ -1,6 +1,6 @@
 # 消息 WSS 接口与接线约定
 
-状态：请求校验、消息事务核心与 `message.created` 单批发布组件已实现，并在正式数据库迁移下完成隔离测试；WSS 接线、提交后 ACK 和生产发布调度尚未完成集成验证。
+状态：请求校验、消息事务核心与 `message.created` 单批发布组件已实现。默认 Core/Gateway 的本地 WebSocket 发送、提交后 ACK 和同请求重试已在正式数据库迁移下验证；生产发布调度、NATS 消费及 Caddy WSS 尚待联调。
 
 入口为 `wss://localhost:8443/v1/ws`。先完成 TLS/WebSocket 握手，再通过 auth.bind/auth.ack 绑定会话。令牌仅放在 auth.bind 的 payload 中，不放进 URL。Gateway/鉴权由乙负责。
 
@@ -36,6 +36,6 @@ Core 装配时使用同一数据源的 `SpringMessageTransactions` 和 `MessageP
 
 ## 验证边界
 
-正式 PostgreSQL 迁移下的隔离测试已覆盖同请求并发重试、不同请求并发序号、非成员及撤销会话拒绝、消息或事件写入失败后的事务回滚，以及消息事件发布成功后标记、flush 失败保留待发布状态和无效载荷拒发。服务方法返回时事务已经提交，入口仍须在返回后发送 ACK。
+正式 PostgreSQL 迁移下的隔离测试已覆盖同请求并发重试、不同请求并发序号、非成员及撤销会话拒绝、消息或事件写入失败后的事务回滚，以及消息事件发布成功后标记、flush 失败保留待发布状态和无效载荷拒发。默认 Core/Gateway 测试已通过实际 WebSocket 帧验证提交后 ACK 和重试返回相同结果；服务方法返回时事务已经提交。
 
-成员退出与发送的并发竞态、提交后丢 ACK、真实 NATS 故障恢复、生产定时调度、Gateway 实际发帧及桌面客户端操作均 NOT_RUN；数据库隔离测试不替代端到端验收。
+成员退出与发送的并发竞态、提交后丢 ACK、真实 NATS 故障恢复、生产定时调度、Gateway 消息推送、Caddy TLS/WSS 及桌面客户端操作均 NOT_RUN；本地集成测试不替代部署端到端验收。
