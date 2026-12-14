@@ -32,6 +32,8 @@ JSON 解码后调用 `Messages.validate`，得到 requestId、conversationId 和
 
 Outbox 发布 message.created，payload 包含 conversationId、messageId、senderId、seq、createdAt、content。发布确认后才标记数据库记录；发布成功但数据库提交失败可能导致重投。客户端按消息标识去重，断线后通过同步补齐。不得宣称恰好一次投递。
 
+Core 装配时使用同一数据源的 `SpringMessageTransactions` 和 `MessagePublisher`，由生产调度周期调用 `publishBatch()`。Transport 的 publish 和 flush 必须使用同一 NATS 连接；若发布期间连接重建，不得用新连接的 flush 确认旧连接发送。Gateway 消费 `message.created` 后负责校验事件、按会话授权向已绑定客户端发帧和处理重复投递。以上装配与真实网络行为仍待联调。
+
 ## 验证边界
 
 正式 PostgreSQL 迁移下的隔离测试已覆盖同请求并发重试、不同请求并发序号、非成员及撤销会话拒绝、消息或事件写入失败后的事务回滚，以及消息事件发布成功后标记、flush 失败保留待发布状态和无效载荷拒发。服务方法返回时事务已经提交，入口仍须在返回后发送 ACK。
