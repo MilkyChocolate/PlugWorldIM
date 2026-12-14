@@ -5,6 +5,7 @@ import type { UserPage, UserSnapshots } from "./models.js";
 
 // Validate after the final page. A conversation can span multiple member pages.
 export function memberList(entries: unknown, actor: string): MemberRow[] {
+  actor = uuid(actor);
   if (!Array.isArray(entries)) throw new WireFailure();
   const members = entries.map(row);
   let first: MemberRow | undefined,
@@ -43,12 +44,16 @@ export function validatedSnapshots(page: UserPage, snapshots?: UserSnapshots): U
   const actor = uuid(snapshots.actor);
   const result: UserSnapshots = { actor };
   const requiredFriends = new Set<string>(),
-    requiredConversations = new Set<string>();
+    requiredConversations = new Set<string>(),
+    requiredMembers = new Set<string>();
   for (const event of page.events) {
     if (event.kind === "friend.changed") requiredFriends.add(event.subjectId);
     else if (event.kind === "conversation.changed") requiredConversations.add(event.subjectId);
-    // A membership revision cannot be compared without the affected user's ID (#14).
-    else throw new WireFailure();
+    else if (event.kind === "membership.changed") {
+      if (uuid(event.userId) !== event.userId) throw new WireFailure();
+      requiredConversations.add(event.subjectId);
+      requiredMembers.add(event.subjectId + event.userId);
+    } else throw new WireFailure();
   }
   if (requiredFriends.size) {
     result.friends = friendList({ friends: snapshots.friends }, actor);
@@ -57,8 +62,14 @@ export function validatedSnapshots(page: UserPage, snapshots?: UserSnapshots): U
   }
   if (requiredConversations.size) {
     result.members = memberList(snapshots.members, actor);
-    for (const member of result.members) requiredConversations.delete(member.conversationId);
-    if (requiredConversations.size) throw new WireFailure();
+    result.memberVersion = snapshots.memberVersion;
+    for (const member of result.members) {
+      requiredConversations.delete(member.conversationId);
+      requiredMembers.delete(member.conversationId + member.member.user.userId);
+    }
+    // #14 has no specified tombstone for lost visibility. Missing data cannot
+    // authorize deletion or advance the user cursor.
+    if (requiredConversations.size || requiredMembers.size) throw new WireFailure();
   }
   if (result.friends && result.members) {
     const direct = new Map(

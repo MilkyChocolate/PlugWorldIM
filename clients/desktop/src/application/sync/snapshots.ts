@@ -1,6 +1,6 @@
 import { FriendHttp, FriendFailure } from "../../../../shared/protocol-sdk/src/friend/http.js";
 import { GroupHttp, GroupFailure } from "../../../../shared/protocol-sdk/src/group/http.js";
-import { start } from "../../../../shared/protocol-sdk/src/group/wire.js";
+import type { Repository } from "../../../../shared/protocol-sdk/src/storage/repository.js";
 import { SyncFailure } from "../../../../shared/protocol-sdk/src/sync/wire.js";
 import type { UserPage, UserSnapshots } from "../../../../shared/protocol-sdk/src/storage/models.js";
 import type { Session } from "../send.js";
@@ -12,6 +12,7 @@ export function snapshotLoader(
   session: Session,
   fetcher: typeof fetch,
   transport: (error: unknown) => boolean,
+  repo: Repository,
 ) {
   const { userId, accessToken } = session;
   const friends = new FriendHttp(endpoint, userId, accessToken, fetcher, transport);
@@ -22,15 +23,8 @@ export function snapshotLoader(
     try {
       if (kinds.has("friend.changed")) snapshots.friends = await friends.list(signal);
       if (kinds.has("conversation.changed") || kinds.has("membership.changed")) {
-        let after = { ...start };
-        snapshots.members = [];
-        for (;;) {
-          if (signal.aborted) throw new SyncFailure("transport");
-          const p = await groups.members(crypto.randomUUID(), signal, after);
-          snapshots.members.push(...p.items);
-          if (!p.hasMore) break;
-          after = p.next;
-        }
+        snapshots.memberVersion = await repo.membersVersion();
+        snapshots.members = await groups.allMembers(signal);
       }
       return snapshots;
     } catch (error) {

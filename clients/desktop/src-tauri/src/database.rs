@@ -60,6 +60,11 @@ fn accepts_sql(sql: &str, write: bool) -> bool {
     }
     sql.strip_prefix("PRAGMA user_version=")
         .is_some_and(|version| version.parse::<i32>().is_ok_and(|n| n > 0))
+        || matches!(
+            sql,
+            "ALTER TABLE user_events ADD COLUMN user_id TEXT"
+                | "ALTER TABLE snapshots ADD COLUMN version INTEGER NOT NULL DEFAULT 0"
+        )
         || [
             "CREATE TABLE ",
             "INSERT INTO ",

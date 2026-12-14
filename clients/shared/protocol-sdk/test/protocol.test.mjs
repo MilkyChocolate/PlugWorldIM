@@ -141,6 +141,26 @@ test("user cursor stays opaque, empty page keeps cursor, unknown and incomplete 
   assert.throws(() => userPage(JSON.stringify(page), requestId, event.cursor), SyncFailure);
 });
 
+test("only membership.changed carries a sibling affected userId and its revision stays exact", () => {
+  const membership = { ...event, kind: "membership.changed", userId };
+  const raw = JSON.stringify({ ...page, events: [membership] }).replace(
+    '"revision":1',
+    '"revision":9223372036854775807',
+  );
+  assert.deepEqual(userPage(raw, requestId, "0").events, [{ ...membership, revision: 9223372036854775807n }]);
+  for (const invalid of [
+    { ...membership, userId: "bad" },
+    { ...membership, userId: undefined },
+    { ...membership, userId: undefined, payload: { userId } },
+    { ...event, userId },
+    { ...event, kind: "conversation.changed", userId },
+  ])
+    assert.throws(
+      () => userPage(JSON.stringify({ ...page, events: [invalid] }), requestId, "0"),
+      SyncFailure,
+    );
+});
+
 test("conversation page checks membership of every row, strict continuity, request correlation and terminal empty page", () => {
   const pageFor = (changes) =>
     conversationPage(JSON.stringify({ ...history, ...changes }), requestId, conversationId, 0n);

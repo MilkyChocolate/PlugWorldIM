@@ -1,4 +1,5 @@
 import { useText } from "../i18n/context.js";
+import { groupTitle } from "./GroupDialog.js";
 import React from "react";
 import type { WorkspaceState } from "../../application/ui/workspace.js";
 export function ConversationList({
@@ -7,9 +8,11 @@ export function ConversationList({
   open,
   run,
   newChat,
+  refreshGroups,
 }: {
   newChat: React.ReactNode;
-  s: Pick<WorkspaceState, "conversations" | "friends" | "previews" | "selected" | "unavailable">;
+  refreshGroups: React.ReactNode;
+  s: Pick<WorkspaceState, "conversations" | "friends" | "previews" | "selected" | "unavailable" | "groups" | "session" | "offlineAccount">;
   page: (page: WorkspaceState["page"]) => void;
   open: (id: string) => Promise<void>;
   run: (promise: Promise<unknown>) => void;
@@ -21,7 +24,7 @@ export function ConversationList({
         <h2>{t("chat.messages")}</h2>
         {newChat}
       </div>
-      <p className="muted list-caption">{t("chat.caption")}</p>
+      <div className="group-refresh">{refreshGroups}</div>
       {s.conversations.length === 0 ? (
         <div className="empty">
           <span>◫</span>
@@ -32,6 +35,8 @@ export function ConversationList({
       ) : (
         s.conversations.map((id) => {
           const f = s.friends.find((f) => f.directConversationId === id);
+          const group = groupTitle(s, id, t("group.chat"));
+          const title = group ?? f?.user.displayName ?? t("chat.conversationId", { id: id.slice(0, 8) });
           return (
             <button
               key={id}
@@ -40,7 +45,7 @@ export function ConversationList({
             >
               <span className="avatar">{f?.user.displayName[0] ?? "#"}</span>
               <div>
-                <strong>{f?.user.displayName ?? t("chat.conversationId", { id: id.slice(0, 8) })}</strong>
+                <strong title={title}>{title}</strong>
                 <small>
                   {s.unavailable.includes(id)
                     ? t("chat.access")

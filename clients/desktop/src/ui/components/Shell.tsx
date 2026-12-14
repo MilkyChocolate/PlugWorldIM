@@ -7,6 +7,7 @@ import { ConversationList } from "./ConversationList.js";
 import { Messages } from "./Messages.js";
 import { Composer } from "./Composer.js";
 import { FriendsPanel } from "./FriendsPanel.js";
+import { GroupDialog, GroupNotice, groupTitle } from "./GroupDialog.js";
 import { SettingsPanel } from "./SettingsPanel.js";
 import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Workspace } from "../../application/ui/workspace.js";
@@ -34,7 +35,15 @@ function WorkspaceShell() {
     [password, setPassword] = useState(""),
     [query, setQuery] = useState(""),
     [draft, setDraft] = useState(""),
+    [dialog, setDialog] = useState<{
+      account: string | null;
+      conversation?: string;
+      select: boolean;
+    } | null>(null),
     [maximized, setMaximized] = useState(false);
+  useEffect(() => {
+    setDialog(null);
+  }, [s.session?.userId, s.offlineAccount, s.groupSuccessRevision]);
   useEffect(() => {
     setDraft("");
   }, [s.selected, s.session?.userId]);
@@ -84,13 +93,29 @@ function WorkspaceShell() {
     testNotification = app.testNotification.bind(app);
   const prefs = s.appearance,
     friend = s.friends.find((f) => f.directConversationId === s.selected),
+    group = groupTitle(s, s.selected, t("group.chat")),
     title =
+      group ??
       friend?.user.displayName ??
       (s.selected ? t("chat.conversationId", { id: s.selected.slice(0, 8) }) : t("chat.your"));
   const run = (p: Promise<unknown>) => {
     void p.catch((error) => app.report(error));
   };
-  const authenticated = !!(s.session || s.offlineAccount);
+  const account = s.session?.userId ?? s.offlineAccount;
+  const authenticated = !!account;
+  const refreshGroups = (
+    <button
+      className="quiet"
+      disabled={!s.session || s.groupBusy}
+      onClick={() => run(app.refreshGroups())}
+    >
+      {s.groupStatus === "loading" ? t("auth.wait") : t("group.refresh")}
+    </button>
+  );
+  const openGroup = (conversation?: string) => {
+    if (!s.pendingGroup) app.dismissGroupError();
+    setDialog({ account, conversation, select: !conversation });
+  };
   return (
     <div
       className={"app-window " + prefs.theme}
@@ -101,6 +126,13 @@ function WorkspaceShell() {
         {authenticated && <Navigation s={s} page={page} />}
         <main>
           {authenticated && <Header s={s} prefs={prefs} preferences={preferences} run={run} />}
+          {authenticated && s.page !== "Settings" && !dialog && (
+            <GroupNotice
+              s={s}
+              dismiss={() => app.dismissGroupError()}
+              review={() => setDialog({ account, conversation: s.pendingGroup?.conversation, select: true })}
+            />
+          )}
           {s.error && (
             <div className="notice" role="alert">
               <span>{display(s.error)}</span>
@@ -132,6 +164,7 @@ function WorkspaceShell() {
           ) : s.page === "Chat" ? (
             <section className="chat-layout">
               <ConversationList
+                refreshGroups={refreshGroups}
                 newChat={
                   <button className="quiet" onClick={() => page("Friends")}>
                     {t("chat.new")}
@@ -149,10 +182,13 @@ function WorkspaceShell() {
                   <>
                     <div className="chat-heading">
                       <span className="avatar">{friend?.user.displayName[0] ?? "#"}</span>
-                      <div>
-                        <h2>{title}</h2>
+                      <div className="chat-title">
+                        <h2 title={title}>{title}</h2>
                         <small>{s.connection === "ready" ? t("sync.connected") : t("sync.offline")}</small>
                       </div>
+                      {group && (
+                        <button onClick={() => openGroup(s.selected)}>{t("group.members")}</button>
+                      )}
                       <button className="quiet" disabled={!s.session} onClick={() => run(reconnect())}>
                         {t("auth.reconnect")}
                       </button>
@@ -176,6 +212,18 @@ function WorkspaceShell() {
           ) : s.page === "Friends" ? (
             <>
               <FriendsPanel
+                groupTools={
+                  <>
+                    {refreshGroups}
+                    <button
+                      className="primary"
+                      disabled={!s.session || s.groupBusy || !!s.pendingGroup}
+                      onClick={() => openGroup()}
+                    >
+                      {t("group.create")}
+                    </button>
+                  </>
+                }
                 s={s}
                 query={query}
                 setQuery={setQuery}
@@ -202,6 +250,20 @@ function WorkspaceShell() {
             />
           )}
         </main>
+        {authenticated && dialog?.account === account && (
+          <GroupDialog
+            s={s}
+            conversation={dialog.conversation}
+            select={dialog.select}
+            close={() => setDialog(null)}
+            submit={(ids) => run(app.createGroup(ids, dialog.conversation))}
+            retry={() => run(app.retryGroup())}
+            abandon={() => {
+              app.abandonGroup();
+              setDialog(null);
+            }}
+          />
+        )}
       </div>
     </div>
   );

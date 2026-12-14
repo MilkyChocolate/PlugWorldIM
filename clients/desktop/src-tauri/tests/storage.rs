@@ -15,7 +15,7 @@ fn sdk_transactions() {
     let path = std::env::var_os("PWIM_TEST_SQL_FILE").expect("missing SDK transaction file");
     let batches: Vec<Vec<Statement>> =
         serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-    assert_eq!(batches.len(), 7);
+    assert_eq!(batches.len(), 9);
     tauri::async_runtime::block_on(async {
         let root = tempfile::tempdir().unwrap();
         let mut db = open(root.path().into(), USER).await.unwrap();
@@ -32,10 +32,16 @@ fn sdk_transactions() {
                 .await
                 .unwrap()[0][0]
                 .as_deref(),
-            Some("3")
+            Some("4")
         );
         for (sql, value) in [
-            ("SELECT cursor FROM user_cursor", "opaque2"),
+            ("SELECT cursor FROM user_cursor", "opaque3"),
+            (
+                "SELECT version FROM snapshots WHERE kind='conversation.changed'",
+                "2",
+            ),
+            ("SELECT COUNT(*) FROM membership_state", "1"),
+            ("SELECT COUNT(user_id) FROM user_events", "1"),
             ("SELECT state FROM messages", "SENT"),
             ("SELECT COUNT(*) FROM snapshots", "2"),
         ] {

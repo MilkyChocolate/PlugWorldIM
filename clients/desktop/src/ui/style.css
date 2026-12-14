@@ -968,6 +968,124 @@ main {
   letter-spacing: 0;
 }
 
+.chat-title,
+.group-list .person > * {
+  min-width: 0;
+}
+.chat-title {
+  flex: 1;
+}
+.conversation strong,
+.chat-title h2 {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.chat-heading button {
+  flex: none;
+  margin-left: 0;
+  padding: 8px;
+}
+.group-refresh button {
+  font-size: 0.82em;
+  margin: 4px 8px;
+  color: var(--accent);
+}
+.group-actions,
+.group-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.group-actions h2 {
+  margin: 0 auto 0 0;
+}
+.group-notice {
+  background: var(--surface);
+  padding: 6px 14px;
+  border-radius: 10px;
+  margin-bottom: 10px;
+  font-size: 0.9em;
+}
+.group-notice button {
+  padding: 5px 10px;
+}
+.group-dialog {
+  background: var(--bg);
+  color: var(--ink);
+  width: min(490px, 90vw);
+  max-height: 85vh;
+  border: 1px solid var(--line);
+  padding: 22px;
+  border-radius: 18px;
+  box-shadow: 0 20px 80px #0b192846;
+  overflow-wrap: anywhere;
+}
+.group-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.group-dialog::backdrop {
+  background: #0d192855;
+}
+.group-dialog input[type="search"] {
+  min-width: 0;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 10px 12px;
+}
+.group-dialog p {
+  margin: 0;
+  font-size: 0.9em;
+}
+.group-dialog [role="alert"],
+.group-notice[role="alert"] {
+  color: var(--danger);
+}
+.group-subtitle {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.group-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 12px;
+  background: var(--surface);
+  border-radius: 12px;
+  min-height: 72px;
+  max-height: 45vh;
+  overflow: auto;
+}
+.group-list label {
+  cursor: pointer;
+}
+.group-list .person {
+  padding-block: calc(11px * var(--density));
+}
+.group-list .person:last-child {
+  border-bottom: 0;
+}
+.group-list .person > div {
+  flex: 1;
+}
+.group-list input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+}
+.group-list .badge {
+  flex-shrink: 0;
+}
+
 @media (max-width: 1000px) {
   .brand {
     font-size: 17px;

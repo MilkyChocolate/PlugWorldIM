@@ -1,6 +1,8 @@
 import { isTransport, MAX_RESPONSE, origin, readJson } from "../http.js";
 import { parse, object, WireFailure } from "../send/wire.js";
-import { id, targets, result, page, start, type Continuation } from "./wire.js";
+import { memberList } from "../storage/snapshots.js";
+import { id, targets, result, page, start, type Continuation, type MemberRow } from "./wire.js";
+
 export class GroupFailure extends Error {
   constructor(
     readonly kind: "transport" | "protocol" | "rejected" | "authentication",
@@ -10,6 +12,36 @@ export class GroupFailure extends Error {
     super("Group " + kind, options);
   }
 }
+
+const codes: Record<number, string[]> = {
+  400: ["VALIDATION_FAILED"],
+  401: [
+    "AUTH_REQUIRED",
+    "AUTH_TOKEN_INVALID",
+    "AUTH_TOKEN_EXPIRED",
+    "AUTH_SESSION_REVOKED",
+    "AUTH_SESSION_EPOCH_STALE",
+    "AUTH_CLIENT_TYPE_MISMATCH",
+  ],
+  403: ["AUTHORIZATION_DENIED"],
+  409: ["GROUP_REQUEST_CONFLICT"],
+  500: ["INTERNAL_SERVER_ERROR"],
+};
+
+function rejection(status: number, value: unknown, requestId: string, mutation: boolean): never {
+  if (!mutation && ![400, 401, 500].includes(status)) throw new WireFailure();
+  const p = object(value, ["error", "requestId"]);
+  const { code, message } = object(p.error, ["code", "message"]);
+  if (typeof code !== "string" || !codes[status]?.includes(code) || typeof message !== "string")
+    throw new WireFailure();
+
+  // The adapter may generate a tracking ID before it has parsed the request.
+  // An uncorrelated response never confirms or discards a pending write.
+  if (id(p.requestId) !== requestId) throw new GroupFailure("protocol", code);
+  if (status === 500) throw new GroupFailure("transport", code);
+  throw new GroupFailure(status === 401 ? "authentication" : "rejected", code);
+}
+
 export class GroupHttp {
   private readonly base: string;
   constructor(
@@ -17,22 +49,23 @@ export class GroupHttp {
     private readonly actor: string,
     private readonly token: string,
     private readonly fetcher: typeof fetch = fetch,
-    private readonly transport: (error: unknown) => boolean = (e) =>
-      e instanceof TypeError || e instanceof DOMException,
+    private readonly transport: (error: unknown) => boolean = isTransport,
   ) {
-    id(actor);
+    this.actor = id(actor);
     this.base = origin(endpoint, token);
   }
-  private async request(
+
+  private async request<T>(
     path: string,
     expected: number,
     requestId: string,
     signal: AbortSignal,
+    decode: (value: unknown) => T,
     body?: string,
-  ): Promise<unknown> {
-    let response: Response, value: unknown;
+  ): Promise<T> {
+    if (signal.aborted) throw new GroupFailure("transport");
     try {
-      response = await this.fetcher(this.base + path, {
+      const response = await this.fetcher(this.base + path, {
         method: body === undefined ? "GET" : "POST",
         body,
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + this.token },
@@ -41,79 +74,72 @@ export class GroupHttp {
         redirect: "error",
         cache: "no-store",
       });
-      if (response.status >= 500) throw new GroupFailure("transport");
-      value = parse(await readJson(response), MAX_RESPONSE);
+      if (response.status > 500) throw new GroupFailure("transport");
+      const value = parse(await readJson(response), MAX_RESPONSE);
+      if (signal.aborted) throw new GroupFailure("transport");
+      if (response.status !== expected) rejection(response.status, value, requestId, body !== undefined);
+      return decode(value);
     } catch (error) {
       if (error instanceof WireFailure) throw new GroupFailure("protocol");
       if (this.transport(error) || isTransport(error))
         throw new GroupFailure("transport", "", { cause: error });
       throw error;
     }
-    if (response.status !== expected) {
-      const codes: Record<number, string[]> = {
-        400: ["VALIDATION_FAILED"],
-        401: [
-          "AUTH_REQUIRED",
-          "AUTH_TOKEN_INVALID",
-          "AUTH_TOKEN_EXPIRED",
-          "AUTH_SESSION_REVOKED",
-          "AUTH_SESSION_EPOCH_STALE",
-          "AUTH_CLIENT_TYPE_MISMATCH",
-        ],
-        403: ["AUTHORIZATION_DENIED"],
-        409: ["GROUP_REQUEST_CONFLICT"],
-      };
-      if (!codes[response.status] || (body === undefined && ![400, 401].includes(response.status)))
-        throw new GroupFailure("protocol");
-      const p = object(value, ["error", "requestId"]);
-      if (id(p.requestId) !== requestId) throw new GroupFailure("protocol");
-      const e = p.error as Record<string, unknown>;
-      if (!e || typeof e !== "object" || Array.isArray(e)) throw new GroupFailure("protocol");
-      object(e, Object.hasOwn(e, "violations") ? ["code", "message", "violations"] : ["code", "message"]);
-      if (
-        typeof e.code !== "string" ||
-        !codes[response.status].includes(e.code) ||
-        typeof e.message !== "string" ||
-        !e.message
-      )
-        throw new GroupFailure("protocol");
-      if (Object.hasOwn(e, "violations")) {
-        if (!Array.isArray(e.violations)) throw new GroupFailure("protocol");
-        for (const v of e.violations) {
-          const q = object(v, ["field", "reason"]);
-          if (typeof q.field !== "string" || !q.field || typeof q.reason !== "string" || !q.reason)
-            throw new GroupFailure("protocol");
-        }
-      }
-      throw new GroupFailure(response.status === 401 ? "authentication" : "rejected", e.code);
-    }
-    return value;
   }
+
   async mutate(requestId: string, selected: readonly string[], signal: AbortSignal, conversation?: string) {
-    id(requestId);
+    requestId = id(requestId);
     const memberUserIds = targets(selected, this.actor);
-    const path = conversation ? "/v1/groups/" + id(conversation) + "/members" : "/v1/groups";
-    return result(
-      await this.request(
-        path,
-        conversation ? 200 : 201,
-        requestId,
-        signal,
-        JSON.stringify({ requestId, memberUserIds }),
-      ),
+    const adding = conversation !== undefined;
+    const path = adding ? "/v1/groups/" + id(conversation) + "/members" : "/v1/groups";
+    return this.request(
+      path,
+      adding ? 200 : 201,
       requestId,
-      this.actor,
-      memberUserIds,
-      conversation,
+      signal,
+      (value) => result(value, requestId, this.actor, memberUserIds, conversation),
+      JSON.stringify({ requestId, memberUserIds }),
     );
   }
+
   async members(requestId: string, signal: AbortSignal, after: Continuation = start) {
-    id(requestId);
+    requestId = id(requestId);
     const q = new URLSearchParams({ requestId, limit: "100" });
     if (after.afterConversationId || after.afterMemberUserId) {
       q.set("afterConversationId", id(after.afterConversationId));
       q.set("afterMemberUserId", id(after.afterMemberUserId));
     }
-    return page(await this.request("/v1/conversations?" + q, 200, requestId, signal), requestId, after);
+    return this.request("/v1/conversations?" + q, 200, requestId, signal, (value) =>
+      page(value, requestId, after),
+    );
+  }
+
+  // Each page reflects current authorization, not a frozen server snapshot.
+  // Retry one vanished boundary from scratch, and surface repeated invalidation.
+  async allMembers(signal: AbortSignal): Promise<MemberRow[]> {
+    let after: Continuation = start;
+    let restarted = false;
+    const rows: MemberRow[] = [];
+    for (;;) {
+      try {
+        const current = await this.members(crypto.randomUUID(), signal, after);
+        rows.push(...current.items);
+        if (!current.hasMore) return memberList(rows, this.actor);
+        after = current.next;
+      } catch (error) {
+        if (error instanceof WireFailure) throw new GroupFailure("protocol");
+        if (
+          restarted ||
+          !after.afterConversationId ||
+          !(error instanceof GroupFailure) ||
+          error.kind !== "rejected" ||
+          error.code !== "VALIDATION_FAILED"
+        )
+          throw error;
+        restarted = true;
+        rows.length = 0;
+        after = start;
+      }
+    }
   }
 }

@@ -39,29 +39,31 @@ export function userPage(raw: string, requestId: string, inputCursor: string): U
     );
     const ids = new Set<string>(),
       cursors = new Set<string>();
-    const events = list(p.events).map((v) => {
-      const e = object(v, ["eventId", "cursor", "kind", "subjectId", "revision"]);
+    const events = list(p.events).map((v): UserEvent => {
+      const keys = ["eventId", "cursor", "kind", "subjectId", "revision"];
+      if ((v as { kind?: unknown })?.kind === "membership.changed") keys.push("userId");
+      const e = object(v, keys);
       const eventId = uuid(e.eventId),
         token = cursor(e.cursor);
-      // #14 has not defined the affected member field. A five-field membership
-      // event cannot address its revision and must leave the page uncommitted.
       if (
         ids.has(eventId) ||
         cursors.has(token) ||
         token === "0" ||
         token === inputCursor ||
-        (e.kind !== "friend.changed" && e.kind !== "conversation.changed")
+        (e.kind !== "friend.changed" && e.kind !== "conversation.changed" && e.kind !== "membership.changed")
       )
         return invalid();
       ids.add(eventId);
       cursors.add(token);
-      return {
+      const event = {
         eventId,
         cursor: token,
-        kind: e.kind,
         subjectId: uuid(e.subjectId),
         revision: positive(e.revision),
-      } satisfies UserEvent;
+      };
+      return e.kind === "membership.changed"
+        ? { ...event, kind: e.kind, userId: uuid(e.userId) }
+        : { ...event, kind: e.kind };
     });
     const nextCursor = cursor(p.nextCursor),
       hasMore = p.hasMore as boolean;

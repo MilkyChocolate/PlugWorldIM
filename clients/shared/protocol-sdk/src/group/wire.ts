@@ -1,4 +1,4 @@
-// Provisional group adapter. End-to-end contract pending #24 and #25.
+// contracts/http/groups.openapi.json normalizes full UUIDs before comparison.
 import { object, uuid, timestamp, WireFailure } from "../send/wire.js";
 export interface GroupUser {
   userId: string;
@@ -32,9 +32,7 @@ export const start: Readonly<Continuation> = Object.freeze({
   afterMemberUserId: "",
 });
 export function id(v: unknown): string {
-  const s = uuid(v);
-  if (s !== v) throw new WireFailure();
-  return s;
+  return uuid(v);
 }
 export function targets(values: readonly string[], actor: string): string[] {
   if (values.length < 1 || values.length > 100) throw new WireFailure();
@@ -50,13 +48,15 @@ export function result(
   conversation?: string,
 ): GroupResult {
   const p = object(value, ["requestId", "conversationId", "addedMemberUserIds", "createdAt"]);
+  requestId = id(requestId);
+  actor = id(actor);
   if (id(p.requestId) !== requestId || !Array.isArray(p.addedMemberUserIds)) throw new WireFailure();
   const c = id(p.conversationId),
     added = p.addedMemberUserIds.map(id),
     expected = targets(selected, actor);
   if (added.length > 101 || added.some((v, i) => i > 0 && v <= added[i - 1])) throw new WireFailure();
-  if (conversation) {
-    if (c !== conversation || added.some((v) => !expected.includes(v))) throw new WireFailure();
+  if (conversation !== undefined) {
+    if (c !== id(conversation) || added.some((v) => !expected.includes(v))) throw new WireFailure();
   } else if (JSON.stringify(added) !== JSON.stringify([...expected, actor].sort())) throw new WireFailure();
   return { requestId, conversationId: c, addedMemberUserIds: added, createdAt: timestamp(p.createdAt) };
 }
@@ -68,7 +68,6 @@ export function row(value: unknown): MemberRow {
     (p.kind !== "GROUP" && p.kind !== "DIRECT") ||
     (m.role !== "OWNER" && m.role !== "MEMBER") ||
     typeof u.username !== "string" ||
-    !/^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$/.test(u.username) ||
     typeof u.displayName !== "string"
   )
     throw new WireFailure();
@@ -93,14 +92,17 @@ export function page(
   const p = object(value, ["requestId", "items", "hasMore", "next"]),
     n = object(p.next, ["afterConversationId", "afterMemberUserId"]);
   if (
-    id(p.requestId) !== requestId ||
+    id(p.requestId) !== id(requestId) ||
     !Array.isArray(p.items) ||
     p.items.length > limit ||
     typeof p.hasMore !== "boolean"
   )
     throw new WireFailure();
   const items = p.items.map(row);
-  let previous = after.afterConversationId + after.afterMemberUserId;
+  let previous =
+    after.afterConversationId || after.afterMemberUserId
+      ? id(after.afterConversationId) + id(after.afterMemberUserId)
+      : "";
   const metadata = new Map<string, string>();
   for (const item of items) {
     const key = item.conversationId + item.member.user.userId;
@@ -115,17 +117,16 @@ export function page(
     const last = items.at(-1);
     if (
       !last ||
-      n.afterConversationId !== last.conversationId ||
-      n.afterMemberUserId !== last.member.user.userId
+      id(n.afterConversationId) !== last.conversationId ||
+      id(n.afterMemberUserId) !== last.member.user.userId
     )
       throw new WireFailure();
   } else if (n.afterConversationId !== "" || n.afterMemberUserId !== "") throw new WireFailure();
   return {
     items,
     hasMore: p.hasMore,
-    next: {
-      afterConversationId: n.afterConversationId as string,
-      afterMemberUserId: n.afterMemberUserId as string,
-    },
+    next: p.hasMore
+      ? { afterConversationId: id(n.afterConversationId), afterMemberUserId: id(n.afterMemberUserId) }
+      : { ...start },
   };
 }

@@ -2,6 +2,27 @@
 
 2026-12-12 初检，2026-12-14 更新 · 甲（nilesthump） · [总任务 #9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) · 丁已[核对 SDK 盘点](ding-sdk-review.md)。
 
+## PW-04 建群、邀请和成员同步 · 2026-12-14
+
+甲在 [#53](https://github.com/MilkyChocolate/PlugWorldIM/issues/53) 接续[首阶段 PR #47](https://github.com/MilkyChocolate/PlugWorldIM/pull/47)。群接口见 [#48](https://github.com/MilkyChocolate/PlugWorldIM/pull/48)、[#49](https://github.com/MilkyChocolate/PlugWorldIM/pull/49) 和[默认路由 #52](https://github.com/MilkyChocolate/PlugWorldIM/pull/52)。
+
+- 在好友页点“创建群聊”，选择 1 至 100 位好友。进入群聊后，从“群成员”邀请其他好友。已有成员不再列为候选。会话列表和好友页都可刷新群聊。
+- 未收到可核对的写入结果时，点“查看请求”后可原样重试。请求标识和目标在当前账号会话内保留，刷新凭据可继续使用。放弃重试不会撤销服务端已完成的操作。退出、切号或重启后先刷新群聊，避免重复创建。写入已确认但读取失败时只需刷新。
+- 成员按会话与用户组合游标读取，边界失效会弃掉临时页，从头再读一次。登录、写入后及手动刷新独立于消息同步。每轮完整校验后才替换本账号快照，迟到结果不能覆盖新快照。独立刷新不推进用户游标。
+- 按[丁确认的成员投影](https://github.com/MilkyChocolate/PlugWorldIM/issues/14#issuecomment-7692328657)，`membership.changed` 以 `subjectId` 标识会话，同级 `userId` 指向受影响成员。同账号内按会话和成员分别比较修订号。快照、事件及游标同事务提交。缺少成员或快照冲突时保留进度，等待重试。
+- SQLite 从 v3 升为 v4，保留消息、原有快照、事件和进度。验证旧客户端回退前应先停用新版，在副本上恢复升级前的账号库。旧版无法打开 v4，不能只回退可执行文件或手改版本号。
+
+### 验证范围
+
+运行 `./scripts/verify-client.ps1 -Package`。本阶段原生集成测试使用九批实际 SDK 事务，包含成员事件和带版本校验的独立刷新。提交、各层计数及构建记录见 #53 关联 PR。
+
+| 验证 | 结果与边界 |
+| --- | --- |
+| 客户端 | SDK 38 项、桌面 30 项通过，覆盖旧库升级、同请求重试、跨页失败、会话更换和并发快照。桌面测试在 IPC 或 HTTP 边界模拟，使用真实编解码和 SQLite |
+| 交互 | 临时 Edge 测试覆盖三种语言、两种窗口大小，验证键盘选择、筛选、多选、原样重试、成员查看及拒绝后重选。使用隔离账号和模拟服务 |
+| 默认群路由 | 在 `e71f1e6` 的隔离 Java 测试中，通过 Gateway、Core 和 PostgreSQL 16 实测 SDK。78 次回环请求、37 项 Node 断言及 1 项 JUnit 通过。创建后丢回包再重放、邀请、空新增、403、409、注销后 401 均符合预期。107 行按 100 和 7 分页，撤销边界会话可见性后重读 105 行 |
+| 联合验收 | 使用 `db-only` 及正式迁移，临时探针与数据库不入库。安装版经 TLS、NATS 和正式数据库角色的整体联调 NOT_RUN。消息提交、ACK 与用户增量服务实测仍依赖 [#14](https://github.com/MilkyChocolate/PlugWorldIM/issues/14) 和 [#15](https://github.com/MilkyChocolate/PlugWorldIM/issues/15) |
+
 ## PW-04 首阶段 · 2026-12-14
 
 甲在 [#44](https://github.com/MilkyChocolate/PlugWorldIM/issues/44) 接入 [Windows 桌面](../clients/desktop/package.json)和[协议 SDK](../clients/shared/protocol-sdk/package.json)，实现提交 `4d12f8a`。负责人已确认这两部分代码的改造、公开提交和分发权限。下方原始盘点中的只读限制及工具缺项记录当时情况。
