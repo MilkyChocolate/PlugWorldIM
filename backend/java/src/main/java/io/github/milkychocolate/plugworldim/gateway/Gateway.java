@@ -39,7 +39,8 @@ public final class Gateway implements WebSocketConfigurer, DisposableBean {
 
     @RequestMapping({"/v1/auth/register","/v1/auth/login","/v1/auth/refresh/native","/v1/auth/logout",
             "/v1/users/me","/v1/users/search","/v1/friends","/v1/friends/*",
-            "/v1/groups","/v1/groups/{conversationId}/members","/v1/conversations"})
+            "/v1/groups","/v1/groups/{conversationId}/members","/v1/conversations",
+            "/v1/sync/user","/v1/sync/conversation"})
     public ResponseEntity<byte[]> proxy(HttpServletRequest request)throws IOException,InterruptedException{
         byte[] body=request.getInputStream().readNBytes(65537);
         if(body.length>65536)return ResponseEntity.status(413).build();

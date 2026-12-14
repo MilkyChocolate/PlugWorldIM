@@ -12,6 +12,14 @@
 
 两个可选配置项均以正整数毫秒计。Core 每批结束后等待 `revocationPollMillis`（默认 1000）再尝试。关闭时先停止领取，等待当前批次最多 `revocationStopTimeoutMillis`（默认 15000），再由 Spring 销毁连接。超时会中断工作线程并报告停止异常，未标记的事件可在下次启动重试。停止等待上限必须短于 `spring.lifecycle.timeout-per-shutdown-phase`，部署时还需给容器留出足够的优雅停机时间。
 
+## 增量同步入口
+
+Gateway 转发 `POST /v1/sync/user` 和 `POST /v1/sync/conversation`。Core 要求单一 Bearer 凭据和 UTF-8 JSON。请求上限为 65536 字节，拒绝查询参数、重复键及尾随内容。数值在转成整数前按精确值验证。Core 在解析请求和验证身份后检查版本、结构和用户游标。
+
+Core 可单独配置 `syncCursorKeyFile`，路径相对配置文件目录，内容为与 JWT 签名密钥不同的至少 32 字节密钥。未配置时按固定用途标签 `plugworldim:sync-cursor-key:v1` 从现有签名密钥派生 HMAC-SHA256 子密钥，无需修改现有部署。各 Core 实例须使用一致的游标签名配置。变更有效密钥会使已有游标失效。
+
+查询实现通过 `SyncHttp.Queries` 注入。用户查询接收已验签的位置，仍须在事务内复核当前会话、用户锁与游标存在性。会话查询还须复核成员资格和序号连续性。缺少查询组件时有效请求返回 503，数据库等内部错误返回 500，两者均不返回数据页或新游标。详见[同步约定](../../docs/sync.md)。
+
 ## 构建与测试
 
 在项目根目录使用 JDK 21、Maven 3.9.15。正式角色测试还需要 Python 3 和 PostgreSQL 16 的 psql。若两者不在 PATH，设置 `PWIM_SOCIAL_PYTHON` 和 `PWIM_SOCIAL_PSQL` 指向对应可执行文件，群组测试另设 `PWIM_GROUP_PYTHON` 和 `PWIM_GROUP_PSQL`。

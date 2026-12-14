@@ -13,6 +13,7 @@ import java.util.Set;
 public final class Config {
     public String postgresHost, postgresUser, postgresDatabase;
     public String postgresPasswordFile, jwtSigningKeyFile, coreUrl, natsUrl, publicOrigin;
+    public String syncCursorKeyFile;
     public int postgresPort;
     public int accessTokenSeconds = 900;
     public int refreshTokenSeconds = 2592000;
@@ -20,6 +21,7 @@ public final class Config {
     public int revocationStopTimeoutMillis = 15000;
     private String password;
     private byte[] signingKey;
+    private byte[] cursorKey;
 
     public static Config read(String filename) throws IOException {
         if (filename == null || filename.isBlank()) {
@@ -43,6 +45,14 @@ public final class Config {
                 .strip().getBytes(StandardCharsets.UTF_8);
         if (config.password.isEmpty() || config.signingKey.length < 32) {
             throw new IllegalArgumentException("Runtime credentials are invalid");
+        }
+        if (config.syncCursorKeyFile != null) {
+            if (config.syncCursorKeyFile.isBlank()) throw new IllegalArgumentException("Empty cursor key path");
+            config.cursorKey = Files.readString(parent.resolve(config.syncCursorKeyFile))
+                    .strip().getBytes(StandardCharsets.UTF_8);
+            if (config.cursorKey.length < 32 || java.util.Arrays.equals(config.cursorKey, config.signingKey)) {
+                throw new IllegalArgumentException("Use a separate cursor key of at least 32 bytes");
+            }
         }
         return config;
     }
@@ -88,4 +98,15 @@ public final class Config {
 
     public String databasePassword() { return password; }
     public byte[] signingKey() { return signingKey.clone(); }
+    public byte[] cursorSigningKey() {
+        if (cursorKey != null) return cursorKey.clone();
+        // Domain separation for installations with only the original signing secret.
+        try {
+            var mac = javax.crypto.Mac.getInstance("HmacSHA256");
+            mac.init(new javax.crypto.spec.SecretKeySpec(signingKey, "HmacSHA256"));
+            return mac.doFinal("plugworldim:sync-cursor-key:v1".getBytes(StandardCharsets.UTF_8));
+        } catch (java.security.GeneralSecurityException failure) {
+            throw new IllegalStateException("Cannot derive sync key", failure);
+        }
+    }
 }
