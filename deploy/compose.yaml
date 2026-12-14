@@ -11,7 +11,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: [CMD-SHELL, pg_isready -U pwim_admin -d plugworldim]
+      test: [CMD-SHELL, pg_isready -h 127.0.0.1 -U pwim_admin -d plugworldim]
       interval: 2s
       timeout: 2s
       retries: 60
@@ -41,6 +41,13 @@ services:
         condition: service_healthy
     restart: 'no'
   core:
+    stop_grace_period: ${PWIM_CORE_STOP_GRACE_PERIOD:-75s}
+    healthcheck:
+      test: [CMD, java, -cp, /app/health-probe, HealthProbe]
+      interval: 5s
+      timeout: 12s
+      retries: 3
+      start_period: 30s
     build:
       context: ../backend/java
       dockerfile: Dockerfile
@@ -64,6 +71,13 @@ services:
       migrate:
         condition: service_completed_successfully
   gateway:
+    stop_grace_period: ${PWIM_GATEWAY_STOP_GRACE_PERIOD:-75s}
+    healthcheck:
+      test: [CMD, java, -cp, /app/health-probe, HealthProbe]
+      interval: 5s
+      timeout: 12s
+      retries: 3
+      start_period: 30s
     build:
       context: ../backend/java
       dockerfile: Dockerfile

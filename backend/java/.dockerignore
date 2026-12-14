@@ -4,3 +4,4 @@
 !src/main/resources/mappers/**/*.xml
 !src/test/java/**/*.java
 !src/test/resources/application.properties
+!health-probe/HealthProbe.java
