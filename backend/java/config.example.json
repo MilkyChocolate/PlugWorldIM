@@ -7,6 +7,8 @@
   "jwtSigningKeyFile": "secrets/jwt-signing-key.txt",
   "coreUrl": "http://core:8080",
   "natsUrl": "nats://nats:4222",
+  "revocationPollMillis": 1000,
+  "revocationStopTimeoutMillis": 15000,
   "accessTokenSeconds": 900,
   "refreshTokenSeconds": 2592000
 }

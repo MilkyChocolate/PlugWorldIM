@@ -4,6 +4,7 @@ import io.github.milkychocolate.plugworldim.config.Config;
 import io.github.milkychocolate.plugworldim.core.CoreApplication;
 import io.github.milkychocolate.plugworldim.core.im.Groups;
 import io.github.milkychocolate.plugworldim.core.im.GroupsHttp;
+import io.github.milkychocolate.plugworldim.core.im.RevocationPollingLifecycle;
 import io.github.milkychocolate.plugworldim.core.persistence.GroupMapper;
 import io.github.milkychocolate.plugworldim.core.persistence.UserMapper;
 import io.github.milkychocolate.plugworldim.gateway.GatewayApplication;
@@ -43,6 +44,7 @@ class RoleAssemblyTest {
                 .withPropertyValues("spring.profiles.active=db-only")
                 .run(context -> {
                     assertThat(context).hasNotFailed().hasSingleBean(DataSource.class).hasSingleBean(SqlSessionFactory.class);
+                    assertThat(context).doesNotHaveBean(RevocationPollingLifecycle.class);
                     var factory = context.getBean(SqlSessionFactory.class);
                     var settings = factory.getConfiguration();
                     assertThat(settings.getEnvironment().getDataSource()).isSameAs(context.getBean(DataSource.class));

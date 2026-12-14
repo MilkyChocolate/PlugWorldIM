@@ -209,6 +209,11 @@ class PackagedRolesIT extends LocalNatsFixture {
                 assertThat(event.path("type").asText()).isEqualTo("session.revoked");
                 assertThat(event.path("payload").path("reason").asText()).isEqualTo("LOGOUT");
                 assertThat(listener.next()).isEqualTo("CLOSED");
+                // Gateway reconciliation alone can close a socket. Confirm the Core process published too.
+                var db = new JdbcTemplate(pg.getDatabase("postgres", DATABASE));
+                await().atMost(Duration.ofSeconds(10)).until(() -> db.queryForObject(
+                        "SELECT count(*) FROM outbox_events WHERE event_type='session.revoked' AND published_at IS NOT NULL",
+                        Integer.class) == 1);
             } finally {
                 socket.abort();
             }
