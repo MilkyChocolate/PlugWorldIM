@@ -5,6 +5,8 @@ import io.github.milkychocolate.plugworldim.auth.*;
 import io.github.milkychocolate.plugworldim.config.Config;
 import io.github.milkychocolate.plugworldim.config.NatsConfiguration;
 import io.github.milkychocolate.plugworldim.core.im.RevocationPublisher;
+import io.github.milkychocolate.plugworldim.core.im.RevocationPollingLifecycle;
+import org.springframework.boot.autoconfigure.context.LifecycleProperties;
 import io.nats.client.Connection;
 import java.time.Duration;
 import java.util.concurrent.TimeoutException;
@@ -34,6 +36,16 @@ import org.springframework.transaction.support.TransactionTemplate;
         io.github.milkychocolate.plugworldim.core.im.OutboxConfiguration.class, SocialHttp.class, GroupsHttp.class})
 @MapperScan(basePackageClasses = UserMapper.class)
 public class CoreApplication {
+    @Profile("!db-only")
+    @Bean RevocationPollingLifecycle revocationPollingLifecycle(
+            RevocationPublisher publisher, Config config, LifecycleProperties lifecycle) {
+        var stopTimeout = Duration.ofMillis(config.revocationStopTimeoutMillis);
+        if (stopTimeout.compareTo(lifecycle.getTimeoutPerShutdownPhase()) >= 0) {
+            throw new IllegalArgumentException("Revocation stop timeout must be shorter than the Spring shutdown phase");
+        }
+        return new RevocationPollingLifecycle(publisher, Duration.ofMillis(config.revocationPollMillis), stopTimeout);
+    }
+
     @Profile("!db-only")
     @Bean RevocationPublisher revocationPublisher(RevocationPublisher.Transactions transactions, Connection nats) {
         // A PONG from a new connection cannot confirm sends on the previous connection.

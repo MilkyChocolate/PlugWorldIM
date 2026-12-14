@@ -16,6 +16,8 @@ public final class Config {
     public int postgresPort;
     public int accessTokenSeconds = 900;
     public int refreshTokenSeconds = 2592000;
+    public int revocationPollMillis = 1000;
+    public int revocationStopTimeoutMillis = 15000;
     private String password;
     private byte[] signingKey;
 
@@ -57,6 +59,9 @@ public final class Config {
         }
         if (accessTokenSeconds <= 0 || refreshTokenSeconds <= accessTokenSeconds) {
             throw new IllegalArgumentException("Refresh duration must exceed positive access duration");
+        }
+        if (revocationPollMillis <= 0 || revocationStopTimeoutMillis <= 0) {
+            throw new IllegalArgumentException("Revocation polling durations must be positive");
         }
         endpoint(coreUrl, Set.of("http", "https"), "coreUrl", false);
         endpoint(natsUrl, Set.of("nats", "tls"), "natsUrl", false);

@@ -42,6 +42,8 @@ class ConfigTest {
         assertThat(c.databasePassword()).isEqualTo("test-only-password");
         assertThat(c.accessTokenSeconds).isEqualTo(900);
         assertThat(c.refreshTokenSeconds).isEqualTo(2592000);
+        assertThat(c.revocationPollMillis).isEqualTo(1000);
+        assertThat(c.revocationStopTimeoutMillis).isEqualTo(15000);
         byte first = c.signingKey()[0];
         byte[] changed = c.signingKey(); changed[0] = 0;
         assertThat(c.signingKey()[0]).isEqualTo(first);
@@ -69,6 +71,14 @@ class ConfigTest {
     @Test void rejectsInvalidTokenDurations() throws Exception {
         Path file = write(directory, Map.of("accessTokenSeconds", 10, "refreshTokenSeconds", 10));
         assertThatThrownBy(() -> Config.read(file.toString())).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"revocationPollMillis", "revocationStopTimeoutMillis"})
+    void rejectsInvalidRevocationDurations(String key) throws Exception {
+        for (int value : new int[]{0, -1}) {
+            Path file = write(directory, Map.of(key, value));
+            assertThatThrownBy(() -> Config.read(file.toString())).isInstanceOf(IllegalArgumentException.class);
+        }
     }
 
     @ParameterizedTest @ValueSource(strings = {"localhost", "http://localhost", "https://localhost/", "https://user:secret@localhost", "https://localhost?q=1", "https://localhost#fragment", "https://localhost:99999", "bad uri"})

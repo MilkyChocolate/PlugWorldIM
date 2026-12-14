@@ -5,6 +5,7 @@ import io.github.milkychocolate.plugworldim.AuthPostgresTest.Listener;
 import io.github.milkychocolate.plugworldim.auth.AuthService;
 import io.github.milkychocolate.plugworldim.config.Config;
 import io.github.milkychocolate.plugworldim.core.im.RevocationPublisher;
+import io.github.milkychocolate.plugworldim.core.im.RevocationPollingLifecycle;
 import io.nats.client.Connection;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 import java.net.URI;
@@ -16,6 +17,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.config.DestructionAwareBeanPostProcessor;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProcessor;
@@ -42,10 +44,72 @@ class NatsRevocationIT extends LocalNatsFixture {
         assertThat(listener.next()).isEqualTo("CLOSED");
     }
 
+    @Test void automaticallyRetriesAfterOutageAndStopsBeforeConnectionDestruction() throws Exception {
+        startBroker();
+        Connection sender;
+        class CloseProbe implements DestructionAwareBeanPostProcessor {
+            RevocationPollingLifecycle worker;
+            Boolean runningAtClose;
+            Connection.Status statusBeforeClose;
+
+            @Override public boolean requiresDestruction(Object bean) { return bean instanceof Connection; }
+            @Override public void postProcessBeforeDestruction(Object bean, String name) {
+                if (bean instanceof Connection connection && worker != null) {
+                    runningAtClose = worker.isRunning();
+                    statusBeforeClose = connection.getStatus();
+                }
+            }
+        }
+        var probe = new CloseProbe();
+        try (var pg = EmbeddedPostgres.builder().setPort(0).start()) {
+            CoreOutboxWiringTest.migrate(pg.getPostgresDatabase());
+            var file = ConfigTest.write(directory, Map.of("postgresPort", pg.getPort(), "postgresUser", "postgres",
+                    "postgresDatabase", "postgres", "natsUrl", natsUrl(), "revocationPollMillis", 100));
+            var config = Config.read(file.toString());
+            var app = Main.application(ServiceRole.CORE, config, 0);
+            // Spring records destruction callbacks during bean creation.
+            app.addInitializers(ctx -> ctx.getBeanFactory().addBeanPostProcessor(probe));
+            try (var core = app.run("--spring.profiles.active=default")) {
+                sender = core.getBean(Connection.class);
+                probe.worker = core.getBean(RevocationPollingLifecycle.class);
+                assertThat(probe.worker.isRunning()).isTrue();
+                var auth = core.getBean(AuthService.class);
+                var db = new JdbcTemplate(core.getBean(DataSource.class));
+                String password = "a-secure-test-password";
+                auth.register("alice", password, "Alice");
+                var token = access(auth.login("alice", password, "pc"));
+                stopBroker();
+                await().until(() -> sender.getStatus() != Connection.Status.CONNECTED);
+                auth.logout(token);
+                var pending = "SELECT count(*) FROM outbox_events WHERE published_at IS NULL";
+                await().during(Duration.ofMillis(500)).until(() -> db.queryForObject(pending, Integer.class) == 1);
+                startBroker();
+                await().atMost(Duration.ofSeconds(15)).until(() ->
+                        db.queryForObject("SELECT count(*) FROM outbox_events WHERE published_at IS NOT NULL", Integer.class) == 1);
+                assertThat(db.queryForObject(pending, Integer.class)).isZero();
+            }
+            assertThat(probe.runningAtClose).isFalse();
+            assertThat(probe.statusBeforeClose).isEqualTo(Connection.Status.CONNECTED);
+            assertThat(sender.getStatus()).isEqualTo(Connection.Status.CLOSED);
+        }
+    }
+
+    @Test void rejectsStopDeadlineAtSpringShutdownLimit() throws Exception {
+        startBroker();
+        var config = Config.read(ConfigTest.write(directory, Map.of("natsUrl", natsUrl())).toString());
+        assertThatThrownBy(() -> {
+            try (var ignored = Main.application(ServiceRole.CORE, config, 0).run(
+                    "--spring.profiles.active=default", "--spring.lifecycle.timeout-per-shutdown-phase=15s")) {
+                fail("Core should reject incompatible shutdown limits");
+            }
+        }).hasRootCauseMessage("Revocation stop timeout must be shorter than the Spring shutdown phase");
+    }
+
     @Test void broadcastsCommittedRevocationsAndRetriesAfterDisconnect() throws Exception {
         startBroker();
         Connection sender, receiver;
         try (var pg = EmbeddedPostgres.builder().setPort(0).start(); var http = HttpClient.newHttpClient()) {
+            CoreOutboxWiringTest.migrate(pg.getPostgresDatabase());
             var file = ConfigTest.write(directory, Map.of("postgresPort", pg.getPort(), "postgresUser", "postgres",
                     "postgresDatabase", "postgres", "natsUrl", natsUrl()));
             var config = Config.read(file.toString());
@@ -56,10 +120,12 @@ class NatsRevocationIT extends LocalNatsFixture {
                 sender = core.getBean(Connection.class);
                 receiver = gateway.getBean(Connection.class);
                 assertThat(gateway.getBeansOfType(RevocationPublisher.class)).isEmpty();
+                assertThat(gateway.getBeansOfType(RevocationPollingLifecycle.class)).isEmpty();
+                var worker = core.getBean(RevocationPollingLifecycle.class);
+                assertThat(worker.isRunning()).isTrue();
                 var publisher = core.getBean(RevocationPublisher.class);
                 var auth = core.getBean(AuthService.class);
                 var source = core.getBean(DataSource.class);
-                CoreOutboxWiringTest.migrate(source);
                 var db = new JdbcTemplate(source);
                 var pending = "SELECT count(*) FROM outbox_events WHERE published_at IS NULL";
                 var uri = URI.create("ws://127.0.0.1:" + ((ServletWebServerApplicationContext) gateway)
@@ -82,10 +148,11 @@ class NatsRevocationIT extends LocalNatsFixture {
                             event.replace("}", ",\"reason\":\"LOGOUT\"}"), event.replace("}", ",\"extra\":1}")}) {
                         sender.publish("session.revoked", invalid.formatted(newId).getBytes(StandardCharsets.UTF_8));
                     }
-                    assertThat(publisher.publishBatch()).isEqualTo(1);
                     assertRevoked(old, oldId, "REPLACED");
                     assertRevoked(other, oldId, "REPLACED");
-                    assertThat(publisher.publishBatch()).isZero();
+                    await().until(() -> db.queryForObject(pending, Integer.class) == 0);
+                    // Exercise the single-batch API separately, after the Gateway resubscribes.
+                    worker.stop();
                     var duplicate = event.replace("LOGOUT", "REPLACED").formatted(oldId);
                     sender.publish("session.revoked", duplicate.getBytes(StandardCharsets.UTF_8));
                     sender.flush(Duration.ofSeconds(2));

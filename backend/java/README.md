@@ -8,7 +8,9 @@
 
 退出与替换登录在同一事务写入撤销事件。Core 入口显式导入 `OutboxConfiguration`，通过 `RevocationWriter` 使用生产 `TransactionalSessionOutbox`。Gateway 不加载写入器。任一事件写入失败都会回滚会话变更。部署前须执行正式数据库迁移。
 
-默认双角色各自连接 `natsUrl`，首次连接失败会终止启动，运行中断线后自动重连。Core 提供 `RevocationPublisher`，由 PW-06 调度器注入并调用 `publishBatch()`。目前尚无自动调度，未触发发布时事件保留在数据库。发布失败或批次中途重连会回滚发布标记，后续可重试。flush 仅确认与 NATS 服务端的往返，无法保证订阅者已处理。每个 Gateway 独立订阅 `session.revoked`，按 sessionId 通知并关闭匹配连接，同时保留逐帧核验和每秒数据库复核。
+默认双角色各自连接 `natsUrl`，首次连接失败会终止启动，运行中断线后自动重连。Core 在非 `db-only` 模式下启动 `RevocationPollingLifecycle`，用已有 `RevocationPublisher` 周期调用 `publishBatch()`。发布失败或批次中途重连会回滚发布标记，后续自动重试。flush 仅确认与 NATS 服务端的往返，无法保证订阅者已处理。每个 Gateway 独立订阅 `session.revoked`，按 sessionId 通知并关闭匹配连接，同时保留逐帧核验和每秒数据库复核。
+
+两个可选配置项均以正整数毫秒计。Core 每批结束后等待 `revocationPollMillis`（默认 1000）再尝试。关闭时先停止领取，等待当前批次最多 `revocationStopTimeoutMillis`（默认 15000），再由 Spring 销毁连接。超时会中断工作线程并报告停止异常，未标记的事件可在下次启动重试。停止等待上限必须短于 `spring.lifecycle.timeout-per-shutdown-phase`，部署时还需给容器留出足够的优雅停机时间。
 
 ## 构建与测试
 
@@ -26,7 +28,7 @@ mvn -B -f backend/java/pom.xml clean verify
 mvn -B -f backend/java/pom.xml "-Dnats.server=$((Get-Command nats-server).Source)" "-Dtest=*Test,NatsRevocationIT" clean verify
 ```
 
-该专项启用默认装配和正式 DDL，在回环地址启动独立 NATS，暂停测试实例的数据库定时复核，手动触发发布并验证重复事件、断线重试、重新订阅和连接关闭。HTTP/WebSocket 测试走本机明文端口，最终 Caddy HTTPS/WSS 仍需部署联调。
+该专项启用默认装配和正式 DDL，在回环地址启动独立 NATS。暂停 Gateway 数据库定时复核后验证自动撤销通知，另测断线保留及自动补发、关闭顺序和手动单批发布。HTTP/WebSocket 测试走本机明文端口，Caddy HTTPS/WSS 需单独验证。
 
 ### 验证打包后的双角色
 
