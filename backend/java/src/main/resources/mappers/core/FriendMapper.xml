@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.github.milkychocolate.plugworldim.core.persistence.FriendMapper">
+  <select id="lockUsers" resultType="java.util.UUID" useCache="false" flushCache="true">
+    SELECT user_id FROM users WHERE user_id IN (#{actor}, #{target}) ORDER BY user_id FOR UPDATE
+  </select>
+  <resultMap id="friendship" type="io.github.milkychocolate.plugworldim.core.persistence.FriendMapper$Friendship">
+    <constructor>
+      <arg column="direct_conversation_id" javaType="java.util.UUID"/>
+      <arg column="user_low_id" javaType="java.util.UUID"/>
+      <arg column="user_high_id" javaType="java.util.UUID"/>
+      <arg column="revision" javaType="_long"/>
+    </constructor>
+  </resultMap>
+  <select id="lockFriendship" resultMap="friendship" useCache="false" flushCache="true">
+    SELECT direct_conversation_id,user_low_id,user_high_id,revision FROM friendships
+    WHERE user_low_id=#{low} AND user_high_id=#{high} FOR UPDATE
+  </select>
+  <resultMap id="direct" type="io.github.milkychocolate.plugworldim.core.persistence.FriendMapper$Direct">
+    <constructor>
+      <arg column="conversation_id" javaType="java.util.UUID"/>
+      <arg column="direct_user_low_id" javaType="java.util.UUID"/>
+      <arg column="direct_user_high_id" javaType="java.util.UUID"/>
+      <arg column="created_by" javaType="java.util.UUID"/>
+      <arg column="revision" javaType="_long"/>
+    </constructor>
+  </resultMap>
+  <select id="lockDirect" resultMap="direct" useCache="false" flushCache="true">
+    SELECT conversation_id,direct_user_low_id,direct_user_high_id,created_by,revision FROM conversations
+    WHERE kind='DIRECT' AND direct_user_low_id=#{low} AND direct_user_high_id=#{high} FOR UPDATE
+  </select>
+  <resultMap id="member" type="io.github.milkychocolate.plugworldim.core.persistence.FriendMapper$Member">
+    <constructor>
+      <arg column="user_id" javaType="java.util.UUID"/>
+      <arg column="role" javaType="java.lang.String"/>
+      <arg column="active" javaType="_boolean"/>
+    </constructor>
+  </resultMap>
+  <select id="lockMembers" resultMap="member" useCache="false" flushCache="true">
+    SELECT user_id,role,left_at IS NULL AS active FROM conversation_members
+    WHERE conversation_id=#{conversation} ORDER BY user_id FOR UPDATE
+  </select>
+  <insert id="insertDirect">
+    INSERT INTO conversations(conversation_id,kind,direct_user_low_id,direct_user_high_id,created_by)
+    VALUES(#{id},'DIRECT',#{low},#{high},#{actor})
+  </insert>
+  <insert id="insertFriendship">
+    INSERT INTO friendships(user_low_id,user_high_id,direct_conversation_id)
+    VALUES(#{low},#{high},#{conversation})
+  </insert>
+  <insert id="insertMember">
+    INSERT INTO conversation_members(conversation_id,user_id,role) VALUES(#{conversation},#{user},#{role})
+  </insert>
+  <insert id="insertEvent">
+    INSERT INTO user_sync_events(user_id,event_type,payload)
+    VALUES(#{recipient},#{kind},jsonb_build_object('eventId',#{eventId}::uuid,'kind',#{kind}::text,
+      'subjectId',#{subject}::uuid,'revision',#{revision}::bigint))
+  </insert>
+  <resultMap id="view" type="io.github.milkychocolate.plugworldim.core.persistence.FriendMapper$FriendView">
+    <constructor>
+      <arg column="user_id" javaType="java.util.UUID"/>
+      <arg column="username" javaType="java.lang.String"/>
+      <arg column="display_name" javaType="java.lang.String"/>
+      <arg column="direct_conversation_id" javaType="java.util.UUID"/>
+      <arg column="user_low_id" javaType="java.util.UUID"/>
+      <arg column="user_high_id" javaType="java.util.UUID"/>
+    </constructor>
+  </resultMap>
+  <select id="list" resultMap="view" useCache="false">
+    SELECT u.user_id,u.username,u.display_name,f.direct_conversation_id,f.user_low_id,f.user_high_id
+    FROM friendships f JOIN users u ON u.user_id=CASE WHEN f.user_low_id=#{actor} THEN f.user_high_id ELSE f.user_low_id END
+    WHERE f.user_low_id=#{actor} OR f.user_high_id=#{actor} ORDER BY u.username COLLATE "C",u.user_id
+  </select>
+</mapper>

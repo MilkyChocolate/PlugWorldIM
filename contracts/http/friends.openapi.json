@@ -1,0 +1,336 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "PlugWorldIM Friends HTTP API",
+    "version": "1.0.0",
+    "description": "Friends adapter contract. This document does not certify default Core/Gateway registration, HTTPS routing or desktop integration."
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/v1/friends": {
+      "get": {
+        "operationId": "listFriends",
+        "tags": [
+          "Friends"
+        ],
+        "description": "Returns the authenticated account full bidirectional friend list, ordered by username using C collation then userId. No pagination, query parameters or body. Replace client cache only after a complete successful response. Successful responses and canonical rejections use Cache-Control: no-store.",
+        "responses": {
+          "200": {
+            "description": "Full list, including a legitimate empty list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FriendList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The operation accepts no query parameters or request body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "x-error-codes": [
+              "VALIDATION_FAILED"
+            ]
+          },
+          "401": {
+            "description": "Missing, invalid, expired or no longer active session credential.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "x-error-codes": [
+              "AUTH_REQUIRED",
+              "AUTH_TOKEN_INVALID",
+              "AUTH_TOKEN_EXPIRED",
+              "AUTH_SESSION_REVOKED",
+              "AUTH_SESSION_EPOCH_STALE",
+              "AUTH_CLIENT_TYPE_MISMATCH"
+            ]
+          },
+          "500": {
+            "description": "Unexpected storage or server failure. This is not a successful write or an empty friend list. No SQL, credentials or stack trace is returned."
+          }
+        }
+      }
+    },
+    "/v1/friends/{friendUserId}": {
+      "put": {
+        "operationId": "addFriend",
+        "tags": [
+          "Friends"
+        ],
+        "description": "Bearer determines the actor; the path determines the target. No query or body. Creates an immediate bidirectional relationship and reuses a valid existing DIRECT if available. The relation, unique DIRECT, exactly two members and friend.changed plus conversation.changed for each account commit in one transaction. Replays produce no new events. 201/created=true denotes a new relationship; 200/created=false returns the same conversation. If a response is lost, retry the same target under the same account. Successful responses and canonical rejections use Cache-Control: no-store. Full visible conversation/member snapshots are a separate endpoint.",
+        "parameters": [
+          {
+            "name": "friendUserId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Existing relationship; created is false.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddFriendResult"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "New relationship; created is true. A legal DIRECT may be reused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddFriendResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The operation accepts no query parameters or request body. PUT requires a full UUID path segment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "x-error-codes": [
+              "VALIDATION_FAILED"
+            ]
+          },
+          "401": {
+            "description": "Missing, invalid, expired or no longer active session credential.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "x-error-codes": [
+              "AUTH_REQUIRED",
+              "AUTH_TOKEN_INVALID",
+              "AUTH_TOKEN_EXPIRED",
+              "AUTH_SESSION_REVOKED",
+              "AUTH_SESSION_EPOCH_STALE",
+              "AUTH_CLIENT_TYPE_MISMATCH"
+            ]
+          },
+          "500": {
+            "description": "Unexpected storage or server failure. This is not a successful write or an empty friend list. No SQL, credentials or stack trace is returned."
+          },
+          "404": {
+            "description": "Target account does not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "x-error-codes": [
+              "USER_NOT_FOUND"
+            ]
+          },
+          "409": {
+            "description": "Stored relationship or DIRECT membership is inconsistent; no repair or partial write.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "x-error-codes": [
+              "FRIENDSHIP_STATE_CONFLICT"
+            ]
+          },
+          "422": {
+            "description": "Actor and target are the same account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "x-error-codes": [
+              "FRIEND_SELF_NOT_ALLOWED"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "Id": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+      },
+      "PublicUser": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "userId",
+          "username",
+          "displayName"
+        ],
+        "properties": {
+          "userId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "username": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          }
+        }
+      },
+      "NormalizedPair": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "lowUserId",
+          "highUserId"
+        ],
+        "properties": {
+          "lowUserId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "highUserId": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      },
+      "Friend": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "user",
+          "friendshipId",
+          "directConversationId"
+        ],
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/PublicUser"
+          },
+          "friendshipId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "directConversationId": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        "description": "friendshipId is exactly the same UUID as directConversationId."
+      },
+      "FriendList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "friends"
+        ],
+        "properties": {
+          "friends": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Friend"
+            }
+          }
+        }
+      },
+      "AddFriendResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "friendshipId",
+          "directConversationId",
+          "normalizedPair",
+          "memberUserIds",
+          "created"
+        ],
+        "properties": {
+          "friendshipId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "directConversationId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "normalizedPair": {
+            "$ref": "#/components/schemas/NormalizedPair"
+          },
+          "memberUserIds": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          "created": {
+            "type": "boolean"
+          }
+        },
+        "description": "Both IDs are equal. Pair and members are the authenticated actor and path target, distinct and ordered by PostgreSQL UUID ordering (unsigned bytes)."
+      },
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "requestId"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          },
+          "requestId": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      }
+    }
+  }
+}
