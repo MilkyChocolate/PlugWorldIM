@@ -70,3 +70,20 @@ export const v3: Statement[] = [
   ],
   ["PRAGMA user_version=3", [], null],
 ];
+// v3 rejected membership events before committing. The other event kinds
+// retain their original keys, revisions, cursors and full cached snapshots.
+export const v4: Statement[] = [
+  [
+    `CREATE TABLE membership_state (
+    conversation_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    PRIMARY KEY(conversation_id,user_id)
+  )`,
+    [],
+    null,
+  ],
+  ["ALTER TABLE user_events ADD COLUMN user_id TEXT", [], null],
+  ["ALTER TABLE snapshots ADD COLUMN version INTEGER NOT NULL DEFAULT 0", [], null],
+  ["PRAGMA user_version=4", [], null],
+];

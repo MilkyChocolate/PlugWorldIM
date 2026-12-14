@@ -5,6 +5,8 @@ export interface UserSnapshots {
   actor: string;
   friends?: Friend[];
   members?: MemberRow[];
+  /** Local generation captured before reading the first page of a full snapshot. */
+  memberVersion?: string;
 }
 
 // Safe numeric inputs remain convenient; larger SQLite integers use exact bigint.
@@ -29,13 +31,12 @@ export interface Committed {
   seq: Sequence;
   createdAt: string;
 }
-export interface UserEvent {
+export type UserEvent = {
   eventId: string;
   cursor: string;
-  kind: "friend.changed" | "conversation.changed" | "membership.changed";
   subjectId: string;
   revision: Sequence;
-}
+} & ({ kind: "friend.changed" | "conversation.changed" } | { kind: "membership.changed"; userId: string });
 export interface UserPage {
   syncVersion: "1.0";
   type: "sync.user.page";

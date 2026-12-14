@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { Repository } from "../dist/storage/repository.js";
-import { v1, v2 } from "../dist/storage/schema.js";
+import { v1, v2, v3 } from "../dist/storage/schema.js";
+import { readFile } from "node:fs/promises";
 import { WireFailure } from "../dist/send/wire.js";
 
 const id = (n) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
@@ -87,11 +88,156 @@ test("v1 and v2 SQLite migrations preserve existing history and reject unknown v
     await repo.localSend(local);
     await repo.initialize();
     await repo.initialize();
+    assert.deepEqual(await db.query("PRAGMA user_version", []), [["4"]]);
     assert.equal((await repo.messages(conversationId))[0][2], local.content.text);
     assert.equal(await repo.cursor(), "0");
     db.connection.exec("PRAGMA user_version=99");
     await assert.rejects(repo.initialize(), /Unsupported/);
   }
+});
+
+test("v3 to v4 preserves committed messages, snapshots, original event IDs, revisions and cursor", async (t) => {
+  const db = database(t);
+  await db.transaction([...v1, ...v2, ...v3]);
+  const old = new Repository(db);
+  await old.syncMessages([message]);
+  await db.transaction([
+    ["INSERT INTO snapshots VALUES(?,?,?)", [second.kind, actor, JSON.stringify(members)], 1],
+    [
+      "INSERT INTO user_events VALUES(?,?,?,?,?)",
+      [second.eventId, second.cursor, second.kind, second.subjectId, "1"],
+      1,
+    ],
+    ["INSERT INTO user_state VALUES(?,?,?)", [second.kind, conversationId, "1"], 1],
+    ["UPDATE user_cursor SET cursor=?", [second.cursor], 1],
+  ]);
+  const repo = new Repository(db);
+  await repo.initialize();
+  assert.deepEqual(await db.query("PRAGMA user_version", []), [["4"]]);
+  assert.deepEqual(await repo.members(), members);
+  assert.equal(await repo.membersVersion(), "0");
+  assert.equal(await repo.cursor(), second.cursor);
+  assert.equal(await repo.contiguous(conversationId), 1n);
+  assert.equal((await repo.messages(conversationId))[0][0], requestId);
+  assert.deepEqual(await db.query("SELECT event_id,user_id FROM user_events", []), [[second.eventId, null]]);
+  assert.deepEqual(await db.query("SELECT * FROM user_state", []), [[second.kind, conversationId, "1"]]);
+});
+
+test("failed v4 migration leaves a usable v3 database and can be retried", async (t) => {
+  const db = database(t);
+  await db.transaction([...v1, ...v2, ...v3]);
+  const repo = new Repository(db);
+  await repo.localSend(local);
+  const failing = new Repository({
+    ...db,
+    transaction: (steps) => db.transaction([...steps, ["INSERT INTO absent_table VALUES(1)", [], 1]]),
+  });
+  await assert.rejects(failing.initialize(), /no such table/);
+  assert.deepEqual(await db.query("PRAGMA user_version", []), [["3"]]);
+  assert.equal((await repo.messages(conversationId))[0][0], requestId);
+  await repo.initialize();
+  assert.deepEqual(await db.query("PRAGMA user_version", []), [["4"]]);
+});
+
+const {
+  users: { A, B, C },
+} = JSON.parse(await readFile(new URL("../../../../contracts/fixtures/group/members.json", import.meta.url)));
+const group = (chat = conversationId) =>
+  [A, B, C].map((userId) => ({
+    conversationId: chat,
+    kind: "GROUP",
+    createdAt,
+    createdBy: A,
+    member: { role: userId === A ? "OWNER" : "MEMBER", user: { ...user, userId }, joinedAt: createdAt },
+  }));
+function affected(n, userId, revision, subjectId = conversationId) {
+  return {
+    kind: "membership.changed",
+    eventId: id(60 + n),
+    cursor: "member" + n,
+    subjectId,
+    userId,
+    revision,
+  };
+}
+
+test("member revisions are independent per account, conversation and user, with stale events deduplicated", async (t) => {
+  const repo = await setup(t),
+    other = await setup(t);
+  const first = affected(1, B, 9007199254740993n),
+    added = affected(2, C, 1),
+    older = affected(3, B, 4);
+  await repo.userPage(page(first), "0", false, { actor: A, members: group().slice(0, 2) });
+  await repo.userPage(page(added), first.cursor, false, { actor: A, members: group() });
+  const version = await repo.membersVersion();
+  await repo.userPage(page(older), added.cursor, false, { actor: A, members: group().slice(0, 2) });
+  assert.equal(await repo.membersVersion(), version);
+  assert.deepEqual(await repo.members(), group());
+  await assert.rejects(
+    repo.userPage(page(first), older.cursor, false, { actor: A, members: group() }),
+    /UNIQUE/,
+  );
+  assert.equal(await repo.cursor(), older.cursor);
+  const nextChat = id(55),
+    next = affected(4, B, 1, nextChat);
+  await repo.userPage(page(next, second), older.cursor, false, {
+    actor: A,
+    members: [...group(), ...group(nextChat)],
+  });
+  assert.deepEqual(
+    await repo.db.query("SELECT conversation_id,user_id,revision FROM membership_state ORDER BY 1,2", []),
+    [
+      [conversationId, B, "9007199254740993"],
+      [conversationId, C, "1"],
+      [nextChat, B, "1"],
+    ],
+  );
+  assert.deepEqual(await repo.db.query("SELECT * FROM user_state", []), [[second.kind, conversationId, "1"]]);
+  assert.deepEqual(await repo.db.query("SELECT user_id FROM user_events WHERE event_id=?", [added.eventId]), [
+    [C],
+  ]);
+  assert.deepEqual(await repo.conversationIds(), [conversationId, nextChat]);
+  await other.userPage(page(first), "0", false, { actor: C, members: group() });
+  assert.deepEqual(await other.members(), group());
+  assert.equal(await other.cursor(), first.cursor);
+});
+
+test("membership failure rolls back snapshots, revisions, event IDs and progress, then retry succeeds", async (t) => {
+  const repo = await setup(t);
+  const change = affected(1, C, 9223372036854775807n);
+  const pending = page(second, change);
+  for (const rows of [undefined, [], group().slice(0, 2), group(id(55))]) {
+    await assert.rejects(repo.userPage(pending, "0", false, { actor: A, members: rows }), WireFailure);
+  }
+  await assert.rejects(repo.userPage(pending, "0", true, { actor: A, members: group() }), /no such table/);
+  for (const table of ["membership_state", "user_events", "user_state", "snapshots"])
+    assert.deepEqual(await repo.db.query("SELECT * FROM " + table, []), []);
+  assert.equal(await repo.cursor(), "0");
+  await repo.userPage(pending, "0", false, { actor: A, members: group() });
+  assert.equal(await repo.cursor(), change.cursor);
+  assert.deepEqual(await repo.db.query("SELECT user_id,revision FROM membership_state", []), [
+    [C, "9223372036854775807"],
+  ]);
+});
+
+test("an independent refresh cannot race a user page or cross account boundaries", async (t) => {
+  const repo = await setup(t);
+  const before = await repo.membersVersion();
+  await repo.replaceMembers(A, group().slice(0, 2), before);
+  assert.equal(await repo.cursor(), "0");
+  const after = await repo.membersVersion();
+  assert.notEqual(after, before);
+  await assert.rejects(repo.replaceMembers(C, group(), after), /rejected/);
+  const added = affected(1, C, 1);
+  await assert.rejects(
+    repo.userPage(page(added), "0", false, { actor: A, members: group(), memberVersion: before }),
+    /rejected/,
+  );
+  assert.equal(await repo.cursor(), "0");
+  await repo.userPage(page(added), "0", false, { actor: A, members: group(), memberVersion: after });
+  await assert.rejects(repo.replaceMembers(A, group().slice(0, 2), after), /rejected/);
+  assert.deepEqual(await new Repository(repo.db).members(), group());
+  assert.equal(await repo.cursor(), added.cursor);
 });
 
 test("reopening an account recovers only its interrupted sends and allows an exact retry", async (t) => {

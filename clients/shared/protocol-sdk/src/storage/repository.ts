@@ -7,10 +7,11 @@ import type {
   ServerMessage,
   Sequence,
   Statement,
+  UserEvent,
   UserPage,
   UserSnapshots,
 } from "./models.js";
-import { v1, v2, v3 } from "./schema.js";
+import { v1, v2, v3, v4 } from "./schema.js";
 import { friendList, type Friend } from "../friend/wire.js";
 import type { MemberRow } from "../group/wire.js";
 import { uuid, WireFailure } from "../send/wire.js";
@@ -37,6 +38,34 @@ const step = (sql: string, binds: Bind[] = [], expected: number | null = null): 
 // Every account has exactly one cursor row; no schema-level business trigger.
 const assert = (condition: string, binds: Bind[]): Statement =>
   step("UPDATE user_cursor SET cursor=cursor WHERE singleton=1 AND (" + condition + ")", binds, 1);
+const memberVersionSql =
+  "COALESCE((SELECT CAST(version AS TEXT) FROM snapshots WHERE kind='conversation.changed'),'-1')";
+
+// Compare each affected member independently. A high revision for one user
+// must not suppress a different user's first event in the same conversation.
+function storeSnapshot(
+  kind: string,
+  actor: string,
+  rows: Friend[] | MemberRow[],
+  events?: UserEvent[],
+): Statement {
+  const binds: Bind[] = [kind, actor, JSON.stringify(rows)];
+  const conditions = events?.map((event) => {
+    if (event.kind === "membership.changed") {
+      binds.push(event.subjectId, event.userId, seq(event.revision));
+      return "NOT EXISTS(SELECT 1 FROM membership_state WHERE conversation_id=? AND user_id=? AND revision>=?)";
+    }
+    binds.push(event.kind, event.subjectId, seq(event.revision));
+    return "NOT EXISTS(SELECT 1 FROM user_state WHERE kind=? AND subject_id=? AND revision>=?)";
+  });
+  return step(
+    `INSERT INTO snapshots(kind,actor,payload)
+    SELECT ?,?,? WHERE ${conditions ? conditions.join(" OR ") : "1"}
+    ON CONFLICT(kind) DO UPDATE SET payload=excluded.payload, version=snapshots.version+1`,
+    binds,
+  );
+}
+
 function advance(conversationId: string): Statement[] {
   // A pushed message lacks the sender's original requestId. While that sender
   // has an unresolved local intent, leave it in the next history range so that
@@ -61,9 +90,14 @@ export class Repository {
   constructor(readonly db: Database) {}
   async initialize(): Promise<void> {
     const version = Number((await this.db.query("PRAGMA user_version", []))[0][0]);
-    if (![0, 1, 2, 3].includes(version)) throw new Error("Unsupported local schema version");
-    if (version === 3) return;
-    await this.db.transaction([...(version === 0 ? v1 : []), ...(version < 2 ? v2 : []), ...v3]);
+    if (![0, 1, 2, 3, 4].includes(version)) throw new Error("Unsupported local schema version");
+    if (version === 4) return;
+    await this.db.transaction([
+      ...(version === 0 ? v1 : []),
+      ...(version < 2 ? v2 : []),
+      ...(version < 3 ? v3 : []),
+      ...v4,
+    ]);
   }
   // Run once when taking ownership of an account database, before starting a
   // sender. An interrupted attempt may be retried with the same ID and text.
@@ -218,30 +252,26 @@ export class Repository {
     uuid(page.requestId);
     const statements: Statement[] = [assert("cursor=?", [expectedCursor])];
     if (page.events.length) {
-      const { actor, friends, members } = validatedSnapshots(page, snapshots);
+      const { actor, friends, members, memberVersion } = validatedSnapshots(page, snapshots);
       statements.push(assert("NOT EXISTS(SELECT 1 FROM snapshots WHERE actor<>?)", [actor]));
-      for (const [kind, data] of [
-        ["friend.changed", friends],
-        ["conversation.changed", members],
-      ] as const) {
-        if (!data) continue;
-        const events = page.events.filter((e) => e.kind === kind);
-        // Only a newly observed revision should replace a complete cached snapshot.
-        // Compare against the same transaction snapshot as the progress update.
-        const conditions = events.map(
-          () => "NOT EXISTS(SELECT 1 FROM user_state WHERE kind=? AND subject_id=? AND revision>=?)",
-        );
+      if (friends) {
         statements.push(
-          step(
-            `INSERT INTO snapshots(kind,actor,payload)
-          SELECT ?,?,? WHERE ${conditions.join(" OR ")}
-          ON CONFLICT(kind) DO UPDATE SET payload=excluded.payload`,
-            [
-              kind,
-              actor,
-              JSON.stringify(data),
-              ...events.flatMap((e) => [kind, e.subjectId, seq(e.revision)]),
-            ],
+          storeSnapshot(
+            "friend.changed",
+            actor,
+            friends,
+            page.events.filter((e) => e.kind === "friend.changed"),
+          ),
+        );
+      }
+      if (members) {
+        if (memberVersion !== undefined) statements.push(assert(memberVersionSql + "=?", [memberVersion]));
+        statements.push(
+          storeSnapshot(
+            "conversation.changed",
+            actor,
+            members,
+            page.events.filter((e) => e.kind !== "friend.changed"),
           ),
         );
       }
@@ -265,18 +295,32 @@ export class Repository {
       // A previously committed event/cursor must never move progress backwards.
       statements.push(
         step(
-          "INSERT INTO user_events VALUES(?,?,?,?,?)",
-          [eventId, event.cursor, event.kind, event.subjectId, revision],
+          "INSERT INTO user_events(event_id,cursor,kind,subject_id,revision,user_id) VALUES(?,?,?,?,?,?)",
+          [
+            eventId,
+            event.cursor,
+            event.kind,
+            event.subjectId,
+            revision,
+            event.kind === "membership.changed" ? event.userId : null,
+          ],
           1,
         ),
       );
       statements.push(
-        step(
-          `INSERT INTO user_state VALUES(?,?,?) ON CONFLICT(kind,subject_id)
+        event.kind === "membership.changed"
+          ? step(
+              `INSERT INTO membership_state(conversation_id,user_id,revision) VALUES(?,?,?)
+            ON CONFLICT(conversation_id,user_id) DO UPDATE SET revision=MAX(membership_state.revision,excluded.revision)`,
+              [event.subjectId, event.userId, revision],
+              1,
+            )
+          : step(
+              `INSERT INTO user_state VALUES(?,?,?) ON CONFLICT(kind,subject_id)
         DO UPDATE SET revision=MAX(user_state.revision,excluded.revision)`,
-          [event.kind, event.subjectId, revision],
-          1,
-        ),
+              [event.kind, event.subjectId, revision],
+              1,
+            ),
       );
     }
     if (failBeforeAdvance) statements.push(step("INSERT INTO __fault_injection_missing_table VALUES(1)"));
@@ -302,6 +346,20 @@ export class Repository {
   async members(): Promise<MemberRow[]> {
     return this.snapshot("conversation.changed", memberList);
   }
+  async membersVersion(): Promise<string> {
+    const [[value]] = await this.db.query("SELECT " + memberVersionSql, []);
+    if (!value || !/^(?:-1|0|[1-9]\d*)$/.test(value)) throw new WireFailure();
+    return value;
+  }
+  // Standalone full refreshes do not acknowledge any user events. Compare
+  // against the version observed before starting the scan when reads overlap.
+  async replaceMembers(actor: string, members: MemberRow[], expectedVersion?: string): Promise<void> {
+    const owner = uuid(actor);
+    const statements = [assert("NOT EXISTS(SELECT 1 FROM snapshots WHERE actor<>?)", [owner])];
+    if (expectedVersion !== undefined) statements.push(assert(memberVersionSql + "=?", [expectedVersion]));
+    statements.push(storeSnapshot("conversation.changed", owner, memberList(members, owner)));
+    await this.db.transaction(statements);
+  }
   async messages(conversationId: string): Promise<(string | null)[][]> {
     return this.db.query(
       `SELECT request_id,sender_id,content,state,server_message_id,CAST(server_seq AS TEXT),server_time
@@ -325,7 +383,7 @@ export class Repository {
   async conversationIds(): Promise<string[]> {
     return (
       await this.db.query(
-        "SELECT conversation_id FROM conversations UNION SELECT conversation_id FROM messages UNION SELECT subject_id FROM user_state WHERE kind IN ('conversation.changed','membership.changed') ORDER BY 1",
+        "SELECT conversation_id FROM conversations UNION SELECT conversation_id FROM messages UNION SELECT subject_id FROM user_state WHERE kind='conversation.changed' UNION SELECT conversation_id FROM membership_state ORDER BY 1",
         [],
       )
     ).map((r) => r[0]!);

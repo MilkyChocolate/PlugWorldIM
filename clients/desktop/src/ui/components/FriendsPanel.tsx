@@ -9,7 +9,9 @@ export function FriendsPanel({
   add,
   open,
   run,
+  groupTools,
 }: {
+  groupTools: React.ReactNode;
   s: Pick<
     WorkspaceState,
     "busy" | "friends" | "offlineAccount" | "friendsStatus" | "error" | "results" | "session"
@@ -65,10 +67,10 @@ export function FriendsPanel({
         ))}
       </div>
       <div className="glass panel">
-        <h2>
-          {t("friends.your")}
-          <small>{s.friends.length}</small>
-        </h2>
+        <div className="group-actions">
+          <h2>{t("friends.your")} ({s.friends.length})</h2>
+          {groupTools}
+        </div>
         {s.friendsStatus === "error" ? (
           <p role="alert">{t("friends.failed")}</p>
         ) : s.friendsStatus === "loading" ? (

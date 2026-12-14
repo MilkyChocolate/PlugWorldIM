@@ -1,5 +1,6 @@
 import { snapshotLoader } from "../sync/snapshots.js";
-import { type MemberRow } from "../../../../shared/protocol-sdk/src/group/wire.js";
+import { GroupHttp, GroupFailure } from "../../../../shared/protocol-sdk/src/group/http.js";
+import { type MemberRow, id, targets } from "../../../../shared/protocol-sdk/src/group/wire.js";
 import { translate, type Locale, validLocale } from "../../ui/i18n/resources.js";
 import { Repository } from "../../../../shared/protocol-sdk/src/storage/repository.js";
 import { SyncFailure } from "../../../../shared/protocol-sdk/src/sync/wire.js";
@@ -21,7 +22,24 @@ import {
   notify,
   type Appearance,
 } from "./native.js";
+interface GroupRequest {
+  readonly requestId: string;
+  readonly targets: readonly string[];
+  readonly conversation?: string;
+}
+const initialGroups = {
+  groupBusy: false,
+  groupStatus: "idle" as const,
+  groupError: "",
+  groupSuccessRevision: 0,
+  pendingGroup: null,
+};
 export interface WorkspaceState {
+  groupBusy: boolean;
+  groupStatus: "idle" | "loading" | "unconfirmed" | "success" | "rejected";
+  groupError: string;
+  groupSuccessRevision: number;
+  pendingGroup: GroupRequest | null;
   groups: MemberRow[];
   language: Locale;
   languageStored: boolean;
@@ -47,6 +65,7 @@ export interface WorkspaceState {
 }
 export class Workspace {
   state: WorkspaceState = {
+    ...initialGroups,
     groups: [],
     language: "en",
     languageStored: true,
@@ -80,6 +99,8 @@ export class Workspace {
   private repository: Repository | null = null;
   private listRevision = 0;
   private activity = new Map<string, number>();
+  private groupController = new AbortController();
+  private memberRevision = 0;
   private friendRevision = 0;
   private friendCursor = "";
   private refreshing = false;
@@ -166,6 +187,8 @@ export class Workspace {
   }
   private async stop() {
     this.generation++;
+    this.groupController.abort();
+    this.groupController = new AbortController();
     if (this.refreshTimer) clearInterval(this.refreshTimer);
     this.refreshTimer = null;
     this.detach.forEach((fn) => fn());
@@ -181,6 +204,7 @@ export class Workspace {
     const failures: unknown[] = [];
     try {
       this.publish({
+        ...initialGroups,
         groups: [],
         page: "Chat",
         session: null,
@@ -208,10 +232,138 @@ export class Workspace {
     if (failures.length === 1) throw failures[0];
     if (failures.length > 1) throw new AggregateError(failures, "Workspace retirement failed");
   }
+  private groupsClient(session: Session) {
+    return new GroupHttp(
+      this.state.endpoint,
+      session.userId,
+      session.accessToken,
+      nativeFetch,
+      (error) => error instanceof NativeTransportFailure || error instanceof DOMException,
+    );
+  }
+
+  dismissGroupError() {
+    if (!this.state.groupBusy && !this.state.pendingGroup)
+      this.publish({ groupStatus: "idle", groupError: "" });
+  }
+  abandonGroup() {
+    if (!this.state.groupBusy) this.publish({ pendingGroup: null, groupStatus: "idle", groupError: "" });
+  }
+
+  async createGroup(ids: string[], conversation?: string) {
+    const { session, groupBusy, pendingGroup } = this.state;
+    if (!session || groupBusy || pendingGroup) return;
+    let request: GroupRequest;
+    try {
+      request = Object.freeze({
+        requestId: crypto.randomUUID(),
+        targets: Object.freeze(targets(ids, session.userId)),
+        conversation: conversation === undefined ? undefined : id(conversation),
+      });
+    } catch (error) {
+      if (!(error instanceof WireFailure)) throw error;
+      this.publish({ groupStatus: "rejected", groupError: "group.invalid" });
+      return;
+    }
+    await this.submitGroup(session, request);
+  }
+  async retryGroup() {
+    const { session, groupBusy, pendingGroup } = this.state;
+    if (session && !groupBusy && pendingGroup) await this.submitGroup(session, pendingGroup);
+  }
+
+  private async groupAuthFailure(error: GroupFailure) {
+    if (error.kind !== "authentication") return;
+    if (error.code === "AUTH_TOKEN_EXPIRED") await this.refresh();
+    else await this.expire();
+  }
+
+  private async submitGroup(session: Session, request: GroupRequest) {
+    const { signal } = this.groupController;
+    this.publish({ groupBusy: true, groupStatus: "loading", groupError: "", pendingGroup: request });
+    let result;
+    try {
+      result = await this.groupsClient(session).mutate(
+        request.requestId,
+        request.targets,
+        signal,
+        request.conversation,
+      );
+    } catch (error) {
+      if (signal.aborted) return;
+      if (error instanceof GroupFailure && error.kind === "rejected") {
+        const key =
+          error.code === "GROUP_REQUEST_CONFLICT"
+            ? "group.conflict"
+            : error.code === "AUTHORIZATION_DENIED"
+              ? "group.denied"
+              : "group.invalid";
+        this.publish({ pendingGroup: null, groupBusy: false, groupStatus: "rejected", groupError: key });
+        return;
+      }
+      // The write may already have committed. Never invent a new request ID on retry.
+      this.publish({ groupBusy: false, groupStatus: "unconfirmed", groupError: "group.unconfirmed" });
+      if (!(error instanceof GroupFailure)) throw error;
+      await this.groupAuthFailure(error);
+      return;
+    }
+    if (signal.aborted) return;
+    this.publish({
+      pendingGroup: null,
+      groupStatus: "success",
+      groupError: result.addedMemberUserIds.length ? "group.success" : "group.noChange",
+      groupSuccessRevision: this.state.groupSuccessRevision + 1,
+    });
+    await this.loadGroups(session, signal);
+  }
+
+  async refreshGroups() {
+    const { session, groupBusy } = this.state;
+    if (!session || groupBusy) return;
+    const { signal } = this.groupController;
+    this.publish({
+      groupBusy: true,
+      ...(!this.state.pendingGroup && { groupStatus: "loading", groupError: "" }),
+    });
+    await this.loadGroups(session, signal);
+  }
+
+  // Manual scans also work before the incremental sync routes are available.
+  // Keep a confirmed write separate from the outcome of its follow-up read.
+  private async loadGroups(session: Session, signal: AbortSignal) {
+    const repo = this.repository!;
+    const confirmed = this.state.groupStatus === "success";
+    const pending = !!this.state.pendingGroup;
+    try {
+      const client = this.groupsClient(session);
+      const version = await repo.membersVersion();
+      const rows = await client.allMembers(signal);
+      if (signal.aborted) return;
+      await repo.replaceMembers(session.userId, rows, version);
+      if (signal.aborted) return;
+      await this.readMembers(repo, this.generation);
+      if (!signal.aborted && !confirmed && !pending) this.publish({ groupStatus: "idle" });
+    } catch (error) {
+      if (signal.aborted) return;
+      if (!(
+        error instanceof SendStorageFailure ||
+        error instanceof GroupFailure ||
+        error instanceof WireFailure
+      ))
+        throw error;
+      if (!pending)
+        this.publish({ groupStatus: confirmed ? "success" : "idle", groupError: "group.loadFailed" });
+      if (error instanceof GroupFailure) await this.groupAuthFailure(error);
+    } finally {
+      if (!signal.aborted) this.publish({ groupBusy: false });
+    }
+  }
   private async readMembers(repo: Repository, g: number) {
+    if (g !== this.generation) return;
+    const revision = ++this.memberRevision;
     try {
       const groups = await repo.members();
-      if (g === this.generation) {
+      if (g === this.generation && revision === this.memberRevision) {
         this.publish({ groups });
         await this.updateList(repo, g);
       }
@@ -221,6 +373,7 @@ export class Workspace {
   }
   private async bind(session: Session, op: number) {
     if (op !== this.operation) return;
+    const pendingGroup = this.state.session?.userId === session.userId ? this.state.pendingGroup : null;
     await this.stop();
     if (op !== this.operation) return;
     const owner = this.auth,
@@ -254,12 +407,19 @@ export class Workspace {
         session,
         nativeFetch,
         (error) => error instanceof NativeTransportFailure,
+        repo,
       ),
     );
     this.sync = sync;
     const conversations = await repo.conversationIds();
     if (!active()) return;
-    this.publish({ session, conversations, error: null });
+    this.publish({
+      session,
+      conversations,
+      error: null,
+      pendingGroup,
+      ...(pendingGroup && { groupStatus: "unconfirmed", groupError: "group.unconfirmed" }),
+    });
     this.detach.push(
       send.observe((s) => {
         if (active()) {
@@ -290,11 +450,9 @@ export class Workspace {
         });
         if (s.error === "authentication") void this.expire();
         else if (s.error === "access_expired") void this.refresh();
-        if (s.status === "idle") {
-          void this.updateList(repo, g);
-          void this.refreshFriends(repo, g);
-          void this.readMembers(repo, g);
-        }
+        if (s.status === "idle") void this.refreshFriends(repo, g);
+        // A later history request can fail after a user page has committed.
+        if (s.status === "idle" || s.status === "failed") void this.readMembers(repo, g);
       }),
     );
     this.detach.push(
@@ -310,6 +468,7 @@ export class Workspace {
     if (!active()) return;
     this.publish({ selected: "", messages: [] });
     send.connect(this.state.endpoint.replace(/^https:/, "wss:") + "/v1/ws");
+    void this.refreshGroups();
     this.refreshTimer = setInterval(() => {
       if (active() && this.auth?.needsRefresh()) void this.refresh();
     }, 30000);
@@ -318,7 +477,6 @@ export class Workspace {
       if (!active()) return;
       this.publish({ profile });
       await this.refreshFriends(repo, g);
-      await this.readMembers(repo, g);
     } catch (error) {
       this.failure(error, active());
       if (active() && this.state.friendsStatus === "loading") this.publish({ friendsStatus: "error" });

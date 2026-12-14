@@ -134,7 +134,7 @@ async function syncing(t, fetcher) {
   const sync = new SyncApplication(
     app,
     new SyncHttp(endpoint, session, fetcher),
-    snapshotLoader(endpoint, session, fetcher, () => false),
+    snapshotLoader(endpoint, session, fetcher, () => false, repo),
   );
   t.after(() => sync.close());
   return { sync, repo };
@@ -238,4 +238,50 @@ test("only a rejected in-flight ACK can signal expired access", async (t) => {
   await app.idle();
   assert.deepEqual(notices, ["AUTH_TOKEN_EXPIRED"]);
   assert.equal((await repo.messages(chat))[0][3], "FAILED");
+});
+
+test("membership event requires its target and a current snapshot before advancing", async (t) => {
+  let mode = "missing-id";
+  const { sync, repo } = await syncing(t, async (input, init) => {
+    const url = new URL(input);
+    const request = init.body && JSON.parse(init.body);
+    if (url.pathname === "/v1/sync/user") {
+      const current = page("membership.changed");
+      if (mode !== "missing-id") current.events[0].userId = peer;
+      return response({ ...current, requestId: request.requestId });
+    }
+    if (url.pathname === "/v1/conversations") {
+      if (mode === "race") await repo.replaceMembers(actor, members);
+      return response({
+        requestId: url.searchParams.get("requestId"),
+        items: mode === "missing-target" ? [] : members,
+        hasMore: false,
+        next: { afterConversationId: "", afterMemberUserId: "" },
+      });
+    }
+    assert.equal(url.pathname, "/v1/sync/conversation");
+    return response({
+      syncVersion: "1.0",
+      type: "sync.conversation.page",
+      requestId: request.requestId,
+      conversationId: chat,
+      messages: [],
+      hasMore: false,
+    });
+  });
+  for (mode of ["missing-id", "missing-target"]) {
+    await assert.rejects(sync.synchronize(), { kind: "protocol" });
+    assert.equal(await repo.cursor(), "0");
+    assert.deepEqual(await repo.members(), []);
+  }
+  mode = "race";
+  await assert.rejects(sync.synchronize());
+  assert.equal(sync.state.error, "storage");
+  assert.equal(await repo.cursor(), "0");
+  assert.equal(await repo.membersVersion(), "0");
+  mode = "ok";
+  await sync.synchronize();
+  assert.equal(await repo.cursor(), "opaque1");
+  assert.equal(await repo.membersVersion(), "1");
+  assert.deepEqual(await repo.members(), members);
 });
