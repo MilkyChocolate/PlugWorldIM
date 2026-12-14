@@ -2,7 +2,7 @@
 
 已提供撤销事件模型、事务写入、单批发布逻辑和对应 Mapper。鉴权与发布已通过显式导入配置的隔离测试，鉴权测试使用仓库正式 DDL；正式入口、后台调度和 Gateway 消费仍待集成。
 
-跟踪任务为 [PW-06-A #12](https://github.com/MilkyChocolate/PlugWorldIM/issues/12)。`TransactionalSessionOutbox` 实现 `SessionOutbox` 和鉴权的 `RevocationWriter`。`OutboxConfiguration` 注册写入器和发布事务适配器，需乙在 Core 中显式导入。详见 [Core 接线说明](../backend/java/OUTBOX.md)。
+跟踪任务为 [PW-06-A #12](https://github.com/MilkyChocolate/PlugWorldIM/issues/12)。`TransactionalSessionOutbox` 实现 `SessionOutbox` 和鉴权的 `RevocationWriter`。`OutboxConfiguration` 注册写入器和发布事务适配器，Core 已显式导入。后台周期组件 `RevocationPollingLifecycle` 由乙在生产 Transport 就绪后注册，详见 [Core 接线说明](../backend/java/OUTBOX.md)。
 
 ## 调用与事务
 
@@ -60,6 +60,8 @@ mvn -B -f tests/outbox/pom.xml "-Dnats.server=C:/tools/nats-server.exe" test
 ```
 
 测试工程独立解析测试依赖，直接编译发布器和 Mapper 并加载对应的 XML，不需要已有数据库或 NATS 服务。测试启动临时 PostgreSQL 16 和回环地址上的 NATS Server，退出时关闭二者。验证两笔重叠事务领取 32+1 条记录、确认丢失后的重复投递、标记失败后的整批回滚、非法载荷拦截、线程中断及连接关闭后的补发。确认丢失用真实 flush 成功后注入超时异常的方式复现。
+
+调度测试还覆盖周期失败后补发、停止后重建连接与组件，以及独立 JVM 在发送后标记前被强制终止、随后新 JVM 从同一测试库补发。后者故意在 flush 后暂停，确保验证的是提交前崩溃窗口；重复投递属于预期。测试通过 `nats.server` 指定二进制，应使用部署版本 2.10.29 验证兼容性，不能仅沿用其他版本的结果。它仍不代表容器编排、生产 Gateway 或真实网络故障验收。
 
 ## 仍需验证的集成路径
 

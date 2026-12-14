@@ -4,7 +4,7 @@
 
 ## Core 接线
 
-由乙在 Core 的配置中显式导入 `OutboxConfiguration`，不要在 Gateway 导入。此配置注册一个同时可按上述两个接口注入的 Bean。当前 Main/CoreApplication 未自动导入它；集成测试通过显式导入验证，部署前仍须乙完成入口接线。
+CoreApplication 已显式导入 `OutboxConfiguration`，Gateway 不导入。此配置注册一个同时可按上述两个接口注入的 Bean。默认入口的写入接线已由 CoreOutboxWiringTest 验证；NATS 连接和后台发布仍须另行装配。
 
 依赖 Core 已有的 `SqlSessionTemplate`、`DataSourceTransactionManager` 和 `core.persistence` Mapper 扫描。XML 位于 `src/main/resources/mappers/core/OutboxMapper.xml`，使用现有 UUID TypeHandler。构造时验证 MyBatis 与事务管理器引用同一 DataSource。
 
@@ -39,6 +39,16 @@ mvn -B -f backend/java/pom.xml verify
 
 `OutboxConfiguration` 同时注册 `SpringRevocationTransactions`。该适配器验证 Mapper 与事务管理器引用同一 DataSource，使用 REQUIRES_NEW 和 10 秒事务超时。它将领取、发送、flush 和发布标记放在同一个短事务中，提交成功后才返回数量。发布应由后台调度调用，不能在鉴权事务回调内触发。
 
-乙完成 Core 的显式导入后，可将该事务适配器和绑定实际 NATS 连接的 `RevocationPublisher.Transport` 传给发布器。Transport 的 publish 和 flush 必须使用同一连接。周期调度、失败重试、关闭等待及 Gateway 重复消费仍需生产接线。当前配置不会自行创建 NATS 连接或启动任务。
+乙可将该事务适配器和绑定实际 NATS 连接的 `RevocationPublisher.Transport` 传给发布器。Transport 的 publish 和 flush 必须使用同一连接。后台发布及 Gateway 重复消费仍需生产接线。当前配置不会自行创建 NATS 连接或启动任务。
+
+## 周期调度接线
+
+`RevocationPollingLifecycle` 是可显式注册为 Bean 的 SmartLifecycle。构造参数为发布器、每批结束到下次尝试的间隔、停止等待上限；两个 Duration 必须为正数。构造不启动线程，Spring refresh 后启动，关闭上下文时停止。单线程 fixed-delay 保证同一实例不重叠；失败记录脱敏错误类别并在下个周期重试，待发布数据仍由数据库保存。多实例竞争依赖已有 SKIP LOCKED。
+
+乙在实际 Transport 可用后构造 RevocationPublisher，再注册 RevocationPollingLifecycle；不要在缺连接时注册空 Transport。参数示例为间隔 1 秒、停止上限 15 秒，生产取值由乙配置并与丁确认，当前没有修改公共 Config 或 pom。
+
+停止时取消后续周期，等待当前批次完成。超时会中断工作线程并抛出异常，不能当作已经干净停止；传输必须遵守有界等待及中断契约。其 phase 为 Integer.MAX_VALUE；连接生命周期应使用更低 phase，使连接先启动、在发布器停止后才关闭。Spring 每阶段关闭上限应大于组件停止上限。不要从发布工作线程内调用 stop。
+
+停止后待发布行不删除；重新创建生命周期和连接后会继续领取。隔离测试覆盖周期重试、单实例不重叠、等待当前批次、停止后不领取及组件/连接重建恢复。组件重建不等于 JVM 崩溃或容器重启验证，后者仍需部署联调。
 
 鉴权集成测试显式导入实际配置，验证退出、替换产生的记录可由发布器领取，以及发布失败不恢复已撤销会话。该组测试捕获传输边界。真实 NATS 测试使用同一个生产事务适配器，运行方式见 [发布契约](../../docs/outbox-contract.md)。

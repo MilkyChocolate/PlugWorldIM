@@ -1,5 +1,6 @@
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.milkychocolate.plugworldim.core.im.RevocationPublisher;
+import io.github.milkychocolate.plugworldim.core.im.RevocationPollingLifecycle;
 import io.github.milkychocolate.plugworldim.core.im.SpringRevocationTransactions;
 import io.github.milkychocolate.plugworldim.core.persistence.RevocationDeliveryMapper;
 import io.nats.client.Connection;
@@ -124,6 +125,90 @@ final class RevocationPublicationTest {
                 Integer.class)).isEqualTo(count);
         assertThat(db.queryForObject("SELECT count(*) FROM outbox_events WHERE attempts <> " +
                 "CASE WHEN published_at IS NULL THEN 0 ELSE 1 END", Integer.class)).isZero();
+    }
+
+    @Test void periodicPublicationRetriesFailedFlush() throws Exception {
+        var session = enqueue(1);
+        var attempts = new java.util.concurrent.atomic.AtomicInteger();
+        var retrying = new RevocationPublisher(transactions, new NatsTransport() {
+            @Override public void flush(Duration timeout) throws InterruptedException, TimeoutException {
+                super.flush(timeout);
+                if (attempts.incrementAndGet() == 1) throw new TimeoutException("injected acknowledgement loss");
+            }
+        });
+        var worker = new RevocationPollingLifecycle(retrying, Duration.ofMillis(20), WAIT);
+        try {
+            worker.start();
+            assertThat(receive()).isEqualTo(session);
+            assertThat(receive()).isEqualTo(session);
+            awaitPublished(1);
+        } finally { worker.stop(); }
+        assertPublished(1);
+        assertThat(attempts.get()).isEqualTo(2);
+    }
+
+    @Test void newLifecycleAndConnectionRecoverPendingRowsAfterStop() throws Exception {
+        var first = enqueue(1);
+        var worker = new RevocationPollingLifecycle(publisher, Duration.ofMillis(20), WAIT);
+        try { worker.start(); assertThat(receive()).isEqualTo(first); awaitPublished(1); }
+        finally { worker.stop(); }
+        var pending = enqueue(2);
+        assertThat(received.nextMessage(Duration.ofMillis(100))).isNull();
+        assertPublished(1);
+        connection.close();
+        connection = Nats.connect(url);
+        received = connection.subscribe("session.revoked");
+        connection.flush(WAIT);
+        var recovered = new RevocationPollingLifecycle(new RevocationPublisher(transactions, new NatsTransport()),
+                Duration.ofMillis(20), WAIT);
+        try { recovered.start(); assertThat(receive()).isEqualTo(pending); awaitPublished(2); }
+        finally { recovered.stop(); }
+        assertPublished(2);
+    }
+
+    private void awaitPublished(int count) throws Exception {
+        long deadline = System.nanoTime() + WAIT.toNanos();
+        while (System.nanoTime() < deadline) {
+            if (db.queryForObject("SELECT count(*) FROM outbox_events WHERE published_at IS NOT NULL", Integer.class) == count) return;
+            Thread.sleep(10);
+        }
+        assertPublished(count);
+    }
+
+    @Test void killedJvmLeavesPendingRowAndNewJvmRepublishesIt() throws Exception {
+        var session = enqueue(1);
+        var first = child("pause-before-marker");
+        try {
+            assertThat(receive()).isEqualTo(session);
+            assertPublished(0);
+        } finally {
+            first.destroyForcibly();
+            assertThat(first.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        }
+        var replacement = child("normal");
+        try {
+            assertThat(receive()).isEqualTo(session);
+            awaitPublished(1);
+            replacement.getOutputStream().write('\n');
+            replacement.getOutputStream().flush();
+            assertThat(replacement.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            assertThat(replacement.exitValue()).isZero();
+        } finally {
+            replacement.destroyForcibly();
+            replacement.waitFor(10, java.util.concurrent.TimeUnit.SECONDS);
+        }
+        assertPublished(1);
+    }
+
+    private Process child(String mode) throws Exception {
+        String jdbc;
+        try (var dbConnection = postgres.getPostgresDatabase().getConnection()) {
+            jdbc = dbConnection.getMetaData().getURL();
+        }
+        return new ProcessBuilder(java.nio.file.Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-cp", System.getProperty("surefire.test.class.path", System.getProperty("java.class.path")),
+                "OutboxWorkerProcess", jdbc, url, mode)
+                .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.INHERIT).start();
     }
 
     @Test void concurrentBatches() throws Exception {
