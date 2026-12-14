@@ -48,7 +48,9 @@ proxy authentication, user, friend and group requests to Core. No Core bypass is
 
 `/__infra/tls-health` returns `caddy-tls-ok` without contacting Java. Caddy's private
 loopback HTTP healthcheck verifies only its own process. PostgreSQL uses
-`pg_isready`; NATS uses its monitoring health endpoint. These checks do not certify
+`pg_isready -h 127.0.0.1` to require the final TCP server: PostgreSQL's initialization
+entrypoint briefly runs a Unix-socket-only server, which must not release the
+migrator's health dependency. NATS uses its monitoring health endpoint. These checks do not certify
 Java readiness. Java exposes `/__infra/health`, currently checking DB connectivity;
 the JRE image provides no agreed HTTP probe tool, so Java container healthchecks are
 BLOCKED pending an owner-provided probe in #22. Do not assume curl/wget exists or
