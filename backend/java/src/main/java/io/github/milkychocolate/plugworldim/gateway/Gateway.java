@@ -25,6 +25,8 @@ import org.springframework.web.socket.server.HandshakeInterceptor;
 
 @RestController
 public final class Gateway implements WebSocketConfigurer, DisposableBean {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(Gateway.class);
+    private static final Set<String> REVOCATION_REASONS = Set.of("REPLACED", "LOGOUT", "REVOKED");
     private static final ObjectMapper JSON=new ObjectMapper().enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
             .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
     private final Config config;
@@ -73,6 +75,47 @@ public final class Gateway implements WebSocketConfigurer, DisposableBean {
         if(!slot.sessionId().toString().equals(claims.sessionId()))throw new ApiFailure(401,"AUTH_TOKEN_INVALID","Session binding is invalid.");
     }
 
+    void onRevocation(byte[] data) {
+        if (data == null || data.length == 0) {
+            LOG.warn("Empty payload on session.revoked");
+            return;
+        }
+        JsonNode event;
+        try {
+            event = JSON.readTree(data);
+        } catch (IOException invalid) {
+            LOG.warn("Invalid JSON on session.revoked");
+            return;
+        }
+        String id = event.path("sessionId").textValue();
+        String reason = event.path("reason").textValue();
+        if (!event.isObject() || event.size() != 2 || id == null || reason == null
+                || !id.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+                || !REVOCATION_REASONS.contains(reason)) {
+            LOG.warn("Invalid payload on session.revoked");
+            return;
+        }
+        bound.forEach((socket, claims) -> {
+            if (id.equals(claims.sessionId())) revoke(socket, claims, reason);
+        });
+    }
+
+    private void revoke(WebSocketSession socket, Tokens.Claims claims, String reason) {
+        synchronized (socket) {
+            if (!bound.remove(socket, claims)) return;
+            try {
+                try {
+                    send(socket, "session.revoked", UUID.randomUUID().toString(),
+                            Map.of("sessionId", claims.sessionId(), "reason", reason));
+                } finally {
+                    socket.close();
+                }
+            } catch (IOException | IllegalStateException failure) {
+                LOG.warn("Failed to notify or close a revoked socket", failure);
+            }
+        }
+    }
+
     @Scheduled(fixedDelay=1000) public void reconcile()throws IOException{
         for(var entry:bound.entrySet()){
             try{validate(entry.getValue());}
@@ -86,13 +129,8 @@ public final class Gateway implements WebSocketConfigurer, DisposableBean {
                 }
                 var claims=entry.getValue();String reason=sessions.findRevocationReason(UUID.fromString(claims.userId()),UUID.fromString(claims.sessionId()));
                 if(reason==null)reason="REVOKED";
-                if(!Set.of("REPLACED","LOGOUT","REVOKED").contains(reason))throw new IllegalStateException("Invalid revocation reason");
-                synchronized(entry.getKey()){
-                    if(bound.remove(entry.getKey(),claims)){
-                        try{send(entry.getKey(),"session.revoked",UUID.randomUUID().toString(),Map.of("sessionId",claims.sessionId(),"reason",reason));}
-                        finally{entry.getKey().close();}
-                    }
-                }
+                if(!REVOCATION_REASONS.contains(reason))throw new IllegalStateException("Invalid revocation reason");
+                revoke(entry.getKey(),claims,reason);
             }
         }
     }
