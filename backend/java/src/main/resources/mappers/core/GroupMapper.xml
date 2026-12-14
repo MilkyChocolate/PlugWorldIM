@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.github.milkychocolate.plugworldim.core.persistence.GroupMapper">
+  <select id="lockUsers" resultType="java.util.UUID" useCache="false" flushCache="true">
+    SELECT user_id FROM users WHERE user_id IN
+    <foreach collection="users" item="user" open="(" separator="," close=")">#{user}</foreach>
+    ORDER BY user_id FOR UPDATE
+  </select>
+  <select id="friends" resultType="boolean" useCache="false">
+    SELECT EXISTS(SELECT 1 FROM friendships
+      WHERE user_low_id=least(#{actor},#{target}) AND user_high_id=greatest(#{actor},#{target}))
+  </select>
+  <resultMap id="receipt" type="io.github.milkychocolate.plugworldim.core.persistence.GroupMapper$Receipt">
+    <constructor>
+      <arg column="conversation_id" javaType="java.util.UUID"/>
+      <arg column="targets_json" javaType="java.lang.String"/>
+      <arg column="added_json" javaType="java.lang.String"/>
+      <arg column="created_at" javaType="java.time.Instant"/>
+    </constructor>
+  </resultMap>
+  <select id="receipt" resultMap="receipt" useCache="false" flushCache="true">
+    SELECT conversation_id,array_to_json(target_user_ids)::text AS targets_json,
+      array_to_json(added_member_user_ids)::text AS added_json,created_at
+    FROM group_operation_receipts WHERE actor_id=#{actor} AND operation='CREATE' AND request_id=#{request}
+  </select>
+  <resultMap id="conversation" type="io.github.milkychocolate.plugworldim.core.persistence.GroupMapper$Conversation">
+    <constructor>
+      <arg column="conversation_id" javaType="java.util.UUID"/>
+      <arg column="kind" javaType="java.lang.String"/>
+      <arg column="created_by" javaType="java.util.UUID"/>
+      <arg column="group_create_request_id" javaType="java.util.UUID"/>
+      <arg column="revision" javaType="_long"/>
+    </constructor>
+  </resultMap>
+  <select id="creation" resultMap="conversation" useCache="false" flushCache="true">
+    SELECT conversation_id,kind,created_by,group_create_request_id,revision FROM conversations
+    WHERE created_by=#{actor} AND group_create_request_id=#{request} FOR UPDATE
+  </select>
+  <insert id="insertGroup">
+    INSERT INTO conversations(conversation_id,kind,created_by,group_create_request_id)
+    VALUES(#{conversation},'GROUP',#{actor},#{request})
+  </insert>
+  <insert id="insertMember">
+    INSERT INTO conversation_members(conversation_id,user_id,role) VALUES(#{conversation},#{user},#{role})
+  </insert>
+  <select id="insertReceipt" resultType="java.time.Instant" affectData="true" flushCache="true" useCache="false">
+    INSERT INTO group_operation_receipts(actor_id,operation,request_id,conversation_id,target_user_ids,added_member_user_ids)
+    VALUES(#{actor},'CREATE',#{request},#{conversation},#{targets}::uuid[],#{added}::uuid[]) RETURNING created_at
+  </select>
+  <resultMap id="member" type="io.github.milkychocolate.plugworldim.core.persistence.GroupMapper$Member">
+    <constructor>
+      <arg column="user_id" javaType="java.util.UUID"/>
+      <arg column="role" javaType="java.lang.String"/>
+      <arg column="active" javaType="_boolean"/>
+      <arg column="revision" javaType="_long"/>
+    </constructor>
+  </resultMap>
+  <select id="members" resultMap="member" useCache="false" flushCache="true">
+    SELECT user_id,role,left_at IS NULL AS active,revision FROM conversation_members
+    WHERE conversation_id=#{conversation} ORDER BY user_id FOR UPDATE
+  </select>
+  <insert id="insertEvent">
+    INSERT INTO user_sync_events(user_id,event_type,payload)
+    VALUES(#{recipient},#{kind},jsonb_build_object('eventId',#{eventId}::uuid,'kind',#{kind}::text,
+      'subjectId',#{conversation}::uuid,'revision',#{revision}::bigint)
+      <if test="member != null"> || jsonb_build_object('userId',#{member}::uuid)</if>)
+  </insert>
+</mapper>
