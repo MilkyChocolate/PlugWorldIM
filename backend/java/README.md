@@ -30,6 +30,18 @@ Core 可单独配置 `syncCursorKeyFile`，路径相对配置文件目录，内�
 
 ## 构建与测试
 
+### Java 完整验证入口
+
+从仓库根目录运行下列命令。示例要求 JDK 21、Maven、Python 3、PostgreSQL 16 的 psql 和 NATS Server 2.10.29 可用，具体路径设置见下文。可用 `-Maven` 与 `-NatsServer` 指定可执行文件路径。
+
+```powershell
+powershell -NoProfile -File backend/java/verify-java.ps1
+```
+
+脚本先运行全部 `*Test` 和 NatsRevocationIT，再使用刚构建的 JAR 做 PackagedRolesIT。任一步失败、测试跳过、关键报告缺失或 JAR 摘要变化均返回失败。成功后可收集 `backend/java/target/java-verification.json`，其中仅有制品名、SHA-256 和测试计数。Surefire 原始报告可能带有本机属性，保留在本地诊断。此命令不验证 Docker、Caddy 或桌面安装版。
+
+### 分步执行
+
 在项目根目录使用 JDK 21、Maven 3.9.15。正式角色测试还需要 Python 3 和 PostgreSQL 16 的 psql。若两者不在 PATH，设置 `PWIM_SOCIAL_PYTHON` 和 `PWIM_SOCIAL_PSQL` 指向对应可执行文件，群组测试另设 `PWIM_GROUP_PYTHON` 和 `PWIM_GROUP_PSQL`。
 
 ```powershell
