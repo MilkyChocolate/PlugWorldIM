@@ -5,7 +5,10 @@ ENV HOME=/home/builder MAVEN_CONFIG=/home/builder/.m2
 COPY --chown=builder:builder pom.xml ./
 COPY --chown=builder:builder src ./src
 USER builder
-RUN mvn -B clean verify
+# This context has no repository-level migrations or HTTP contracts.
+# Run the full suite from the repository root before publishing an image.
+RUN mvn -B -ntp clean verify -DfailIfNoTests=true \
+    -Dtest=ConfigTest,AuthCryptoTest,HealthControllerTest,RoleAssemblyTest,AuthPostgresTest,OutboxPostgresTest,DingComponentsTest
 
 FROM eclipse-temurin:21-jre AS runtime
 WORKDIR /app

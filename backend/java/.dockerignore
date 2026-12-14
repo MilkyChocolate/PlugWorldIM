@@ -1,0 +1,6 @@
+**
+!pom.xml
+!src/main/java/**/*.java
+!src/main/resources/mappers/**/*.xml
+!src/test/java/**/*.java
+!src/test/resources/application.properties
