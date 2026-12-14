@@ -15,6 +15,23 @@ import static org.assertj.core.api.Assertions.*;
 class ConfigTest {
     @TempDir Path directory;
 
+    @Test void cursorKeyIsStableSeparateAndDefensivelyCopied() throws Exception {
+        var first = config(directory);
+        byte[] derived = first.cursorSigningKey();
+        assertThat(derived).hasSize(32).isNotEqualTo(first.signingKey());
+        assertThat(config(directory).cursorSigningKey()).containsExactly(derived);
+        var path = write(directory, Map.of("syncCursorKeyFile", "cursor.txt"));
+        var key = directory.resolve("cursor.txt");
+        for (String bad : java.util.List.of("short", Files.readString(directory.resolve("signing.txt")))) {
+            Files.writeString(key, bad);
+            assertThatIllegalArgumentException().isThrownBy(() -> Config.read(path.toString()));
+        }
+        Files.writeString(key, "z".repeat(32));
+        var configured = Config.read(path.toString());
+        configured.cursorSigningKey()[0] = 0;
+        assertThat(configured.cursorSigningKey()).containsExactly("z".repeat(32).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
     static Config config(Path directory) throws Exception {
         return Config.read(write(directory, Map.of()).toString());
     }

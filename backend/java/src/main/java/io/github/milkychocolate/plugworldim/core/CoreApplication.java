@@ -6,6 +6,8 @@ import io.github.milkychocolate.plugworldim.config.Config;
 import io.github.milkychocolate.plugworldim.config.NatsConfiguration;
 import io.github.milkychocolate.plugworldim.core.im.RevocationPublisher;
 import io.github.milkychocolate.plugworldim.core.im.RevocationPollingLifecycle;
+import io.github.milkychocolate.plugworldim.core.im.SyncCursor;
+import io.github.milkychocolate.plugworldim.core.im.SyncHttp;
 import org.springframework.boot.autoconfigure.context.LifecycleProperties;
 import io.nats.client.Connection;
 import java.time.Duration;
@@ -33,9 +35,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Configuration(proxyBeanMethods = false)
 @EnableAutoConfiguration(exclude = {DataSourceAutoConfiguration.class, MybatisAutoConfiguration.class})
 @Import({PersistenceConfiguration.class, NatsConfiguration.class, HealthController.class, CoreAuth.class,
-        io.github.milkychocolate.plugworldim.core.im.OutboxConfiguration.class, SocialHttp.class, GroupsHttp.class})
+        io.github.milkychocolate.plugworldim.core.im.OutboxConfiguration.class, SocialHttp.class, GroupsHttp.class,
+        SyncHttp.class})
 @MapperScan(basePackageClasses = UserMapper.class)
 public class CoreApplication {
+    @Bean SyncCursor syncCursor(Config config) {
+        return new SyncCursor(config.cursorSigningKey());
+    }
+
     @Profile("!db-only")
     @Bean RevocationPollingLifecycle revocationPollingLifecycle(
             RevocationPublisher publisher, Config config, LifecycleProperties lifecycle) {
