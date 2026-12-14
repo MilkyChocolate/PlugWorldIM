@@ -24,6 +24,14 @@ JSON 解码器必须保留数值精度（BigInteger/BigDecimal 或精确整数�
 
 返回字段为 syncVersion、type=sync.user.page、requestId、events、nextCursor、hasMore。每个事件包含 eventId、cursor、kind、subjectId、revision。项目支持 friend.changed、conversation.changed、membership.changed，不返回消息、会话撤销或插件事件。
 
+`membership.changed` 另须包含与 subjectId 平级的 `userId`，表示受影响成员，subjectId 保持 conversationId。服务端从事件 payload.userId 投影，不得用接收账号或当前绑定账号替代。缺失或非法成员 UUID 是存储事件错误：整页失败，不跳过该事件、不返回成功空页、不签发推进后的 nextCursor。HTTP 错误映射由乙接线，不将存储错误伪装成客户端请求错误。
+
+```json
+{"kind":"membership.changed","subjectId":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","userId":"cccccccc-cccc-4ccc-8ccc-cccccccccccc","revision":1,"eventId":"dddddddd-dddd-4ddd-8ddd-dddddddddddd","cursor":"服务器签发的不透明令牌"}
+```
+
+客户端按（当前账号、kind、conversationId、受影响成员 userId）比较成员版本，按（当前账号、eventId）去重，不比较同一会话中不同成员的 revision。新版本触发重新读取有权访问的成员快照；快照分页拉齐并校验成功后，整页数据和用户游标同事务提交。缺少标识、授权或快照校验失败时保留先前游标。此处确认响应契约，数据库投影、HTTP 与客户端联调尚未实现；丙可据此写入含受影响 userId 的成员事件，无需新增迁移。
+
 初始 cursor 为字符串 `0`；其余为服务器签发并绑定用户的令牌。SyncRequest 仅检查字符串长度 1–256，随后必须调用 SyncCursor 核验签名/归属，并在数据库确认事件存在。客户端不得解析或比较游标大小。
 
 每页最多 effectiveLimit 个事件，额外读取一条以判断 hasMore。非空页 nextCursor 等于最后一个事件的 cursor；空页保留输入 cursor，hasMore=false。必须保证已提交事件前缀稳定，不能只依赖全局递增 ID 而跳过并发晚提交的事件。

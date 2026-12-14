@@ -68,6 +68,7 @@
         <configuration>
           <includes>
             <include>**/core/im/RevocationPublisher.java</include>
+            <include>**/core/im/RevocationPollingLifecycle.java</include>
             <include>**/core/im/SpringRevocationTransactions.java</include>
             <include>**/core/persistence/RevocationDeliveryMapper.java</include>
           </includes>
