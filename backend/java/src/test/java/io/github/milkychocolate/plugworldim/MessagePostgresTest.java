@@ -123,4 +123,28 @@ class MessagePostgresTest {
         assertThat(db.queryForObject("SELECT next_seq FROM conversations WHERE conversation_id=?",Long.class,f.conversation())).isEqualTo(1);
         assertThat(db.queryForObject("SELECT count(*) FROM outbox_events",Integer.class)).isZero();
     }
+    @Test void differentSenderCannotReplayTheFirstSend() throws Exception {
+        var f=fixture(); var request=new Messages.SendRequest(UUID.randomUUID(),f.conversation(),"same text");
+        var first=service.send(f.token(),request);
+        var bob=auth.login("bob","b-secure-test-password","pc");
+        String token=(String)((Map<?,?>)bob.get("tokens")).get("accessToken");
+        assertThatThrownBy(()->service.send(token,request)).isInstanceOf(ApiFailure.class)
+                .extracting("code").isEqualTo("MESSAGE_REQUEST_CONFLICT");
+        assertThat(db.queryForObject("SELECT count(*) FROM messages",Integer.class)).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT count(*) FROM outbox_events",Integer.class)).isEqualTo(1);
+        assertThat(service.send(f.token(),request)).isEqualTo(first);
+    }
+    @Test void distinctConcurrentRequestsGetConsecutiveSequences() throws Exception {
+        var f=fixture(); var start=new CountDownLatch(1);
+        try(var pool=Executors.newVirtualThreadPerTaskExecutor()) {
+            Callable<MessageMapper.Message> a=()->{start.await();return service.send(f.token(),new Messages.SendRequest(UUID.randomUUID(),f.conversation(),"a"));};
+            Callable<MessageMapper.Message> b=()->{start.await();return service.send(f.token(),new Messages.SendRequest(UUID.randomUUID(),f.conversation(),"b"));};
+            var first=pool.submit(a);var second=pool.submit(b);start.countDown();
+            assertThat(java.util.Set.of(first.get(10,TimeUnit.SECONDS).seq(),second.get(10,TimeUnit.SECONDS).seq()))
+                    .containsExactlyInAnyOrder(1L,2L);
+        }
+        assertThat(db.queryForObject("SELECT count(*) FROM messages",Integer.class)).isEqualTo(2);
+        assertThat(db.queryForObject("SELECT count(*) FROM outbox_events",Integer.class)).isEqualTo(2);
+        assertThat(db.queryForObject("SELECT next_seq FROM conversations WHERE conversation_id=?",Long.class,f.conversation())).isEqualTo(3);
+    }
 }
