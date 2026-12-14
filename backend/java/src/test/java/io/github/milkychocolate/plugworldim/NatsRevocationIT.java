@@ -11,15 +11,11 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.*;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
-import java.util.regex.Pattern;
 import javax.sql.DataSource;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProcessor;
@@ -30,26 +26,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.awaitility.Awaitility.await;
 
 /** Explicit opt-in via -Dtest=NatsRevocationIT -Dnats.server=... */
-class NatsRevocationIT {
-    @TempDir Path directory;
-    private Process broker;
-    private int port = -1;
-
-    private void startBroker() throws Exception {
-        var log = Files.createTempFile(directory, "broker-", ".log");
-        broker = new ProcessBuilder(System.getProperty("nats.server"), "-a", "127.0.0.1", "-p", String.valueOf(port))
-                .redirectErrorStream(true).redirectOutput(log.toFile()).start();
-        var address = Pattern.compile("Listening for client connections on 127[.]0[.]0[.]1:([0-9]+)");
-        await().atMost(Duration.ofSeconds(10)).until(() -> Files.readString(log).contains("Server is ready"));
-        var match = address.matcher(Files.readString(log));
-        assertThat(match.find()).isTrue();
-        port = Integer.parseInt(match.group(1));
-    }
-
-    @AfterEach void stopBroker() throws Exception {
-        if (broker != null) broker.destroyForcibly().waitFor();
-    }
-
+class NatsRevocationIT extends LocalNatsFixture {
     private static WebSocket bind(HttpClient http, URI uri, Listener listener, String token) throws Exception {
         var socket = http.newWebSocketBuilder().buildAsync(uri, listener).get(10, TimeUnit.SECONDS);
         socket.sendText(frame("auth.bind", Map.of("accessToken", token)), true).join();
@@ -70,7 +47,7 @@ class NatsRevocationIT {
         Connection sender, receiver;
         try (var pg = EmbeddedPostgres.builder().setPort(0).start(); var http = HttpClient.newHttpClient()) {
             var file = ConfigTest.write(directory, Map.of("postgresPort", pg.getPort(), "postgresUser", "postgres",
-                    "postgresDatabase", "postgres", "natsUrl", "nats://127.0.0.1:" + port));
+                    "postgresDatabase", "postgres", "natsUrl", natsUrl()));
             var config = Config.read(file.toString());
             try (var core = Main.application(ServiceRole.CORE, config, 0).run("--spring.profiles.active=default");
                  var gateway = Main.application(ServiceRole.GATEWAY, config, 0).run("--spring.profiles.active=default")) {

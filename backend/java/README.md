@@ -10,7 +10,7 @@
 
 ## 构建与测试
 
-在项目根目录使用 JDK 21、Maven 3.9.15：
+在项目根目录使用 JDK 21、Maven 3.9.15。正式角色测试还需要 Python 3 和 PostgreSQL 16 的 psql。若两者不在 PATH，设置 `PWIM_SOCIAL_PYTHON` 和 `PWIM_SOCIAL_PSQL` 指向对应可执行文件，群组测试另设 `PWIM_GROUP_PYTHON` 和 `PWIM_GROUP_PSQL`。
 
 ```powershell
 mvn -B -f backend/java/pom.xml clean verify
@@ -26,6 +26,15 @@ mvn -B -f backend/java/pom.xml "-Dnats.server=$((Get-Command nats-server).Source
 
 该专项启用默认装配和正式 DDL，在回环地址启动独立 NATS，暂停测试实例的数据库定时复核，手动触发发布并验证重复事件、断线重试、重新订阅和连接关闭。HTTP/WebSocket 测试走本机明文端口，最终 Caddy HTTPS/WSS 仍需部署联调。
 
+### 验证打包后的双角色
+
+上一步构建成功后，用同一个可执行 JAR 启动两个独立的 Java 进程。测试使用临时 PostgreSQL 和 NATS，执行正式角色初始化、迁移和授权，检查 Mapper 资源、两端健康状态、经 Gateway 注册和登录、WebSocket 绑定及退出撤销。测试结束后清理进程。使用绝对路径也可以验证其他构建目录中的制品。
+
+```powershell
+$jar = (Resolve-Path 'backend/java/target/plugworldim-server-0.1.0-SNAPSHOT.jar').Path
+mvn -B -f backend/java/pom.xml "-Dnats.server=$((Get-Command nats-server).Source)" "-Dpwim.jar=$jar" "-Dtest=PackagedRolesIT" test
+```
+
 ## 运行
 
 按 `config.example.json` 创建实际配置（放在被忽略的 `private/` 目录），分别给 Gateway/Core 设置数据库账号。将数据库密码和至少 32 字节的签名材料写入独立凭据文件；相对凭据路径按配置文件所在目录解析。示例不包含可用凭据。
@@ -40,13 +49,15 @@ java -jar backend/java/target/plugworldim-server-0.1.0-SNAPSHOT.jar core
 
 `GET /__infra/health` 检查当前角色的数据库连接，连接有效返回 200/`UP`，不可用返回 503/`DOWN`。该接口不表示 NATS、数据库表结构、鉴权和消息功能已就绪。宿主机上的这些端口只用于开发；最终对外入口由 Caddy 提供 HTTPS/WSS。
 
-Docker 构建上下文为 `backend/java`，镜像使用 Java 21，默认以非 root 用户运行：
+### Docker 构建
+
+构建上下文为 `backend/java`，镜像使用 Java 21，默认以非 root 用户运行。构建阶段只运行可独立执行的配置、双角色、鉴权、健康检查、Outbox 数据库及消息组件测试。`.dockerignore` 仅允许 Maven 配置、Java 代码、Mapper XML 和测试配置进入构建上下文。完整测试还依赖仓库根目录的 `contracts/database` 和 `contracts/http`，发布镜像前应在同一提交上单独执行上面的完整验证。
 
 ```powershell
 docker build -t plugworldim-java:dev backend/java
 ```
 
-Compose、数据库迁移和凭据挂载由 PW-02 提供。真实 PostgreSQL 的隔离测试已通过；完整迁移、容器构建和部署集成仍待环境到位后验证。
+Compose、数据库迁移和凭据挂载由 PW-02 提供。JAR 联测覆盖本机进程，容器网络、挂载权限和 Caddy HTTPS/WSS 需在部署环境另行验收。
 
 ## 后续接入约定
 
