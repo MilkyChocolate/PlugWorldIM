@@ -73,8 +73,11 @@ class GroupCreateHttpTest {
         var value=result(response,status);assertThat(value.path("error").path("code").asText()).isEqualTo(code);
         assertThat(UUID.fromString(value.path("requestId").asText()).toString()).isEqualToIgnoringCase(value.path("requestId").asText());
     }
-    @Test void contractDescribesExactlyThisCreationRouteWithoutClaimingOtherRoutes() {
-        assertThat(contract.path("openapi").asText()).isEqualTo("3.1.0");assertThat(contract.path("paths").size()).isEqualTo(1);
+    @Test void contractRetainsCreationRouteAndValidationWhenOtherGroupRoutesAreAdded() {
+        assertThat(contract.path("openapi").asText()).isEqualTo("3.1.0");
+        var creationMethods=new HashSet<String>();
+        contract.path("paths").path("/v1/groups").fieldNames().forEachRemaining(creationMethods::add);
+        assertThat(creationMethods).containsExactly("post");
         assertThat(contract.path("paths").path("/v1/groups").path("post").path("responses").has("201")).isTrue();
         assertThat(contract.at("/components/schemas/CreateRequest/properties/memberUserIds/maxItems").asInt()).isEqualTo(100);
         assertThat(contract.at("/components/schemas/CreateRequest/additionalProperties").asBoolean()).isFalse();

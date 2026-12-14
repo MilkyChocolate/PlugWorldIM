@@ -144,6 +144,6 @@ final class GroupMembersDatabase implements AutoCloseable {
         }
         throw new AssertionError("Group membership did not reach the PostgreSQL user lock");
     }
-    
+
     @Override public void close() throws Exception { pg.close(); }
 }

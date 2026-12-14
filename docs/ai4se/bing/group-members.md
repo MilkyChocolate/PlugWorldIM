@@ -32,3 +32,9 @@ GET 对齐现有 SDK 的精确字段及双 UUID 游标，返回当前可见 DIRE
 执行代理首次专项完整通过：HTTP 26、PG 20，共 46 项，失败/错误/跳过均 0，脚本退出 0，无编译或业务断言失败。主代理读审发现故障夹具从创建测试沿用的第二接收者 UUID 与本轮 B 不同，且会话更新需覆盖 UPDATE，要求在首次运行前修正。随后进一步要求重入故障只在 BEFORE UPDATE 触发，避免 UPSERT 的 INSERT 阶段提前失败却被算作 UPDATE 覆盖；代理已在首轮结束后修正并冻结十文件，正在重新执行成员专项与建群回归脚本。上述夹具反馈不是已复现的产品故障。主代理尚未独立复验，不预填全套通过数。
 
 后续记录真实失败、修复、复测、候选提交及 Draft PR。既有 #24 的历史测试不能计为本任务已通过，必须在同候选重新回归。任务拆分与进度留在 GitHub，本文件只记录实际 AI 协作证据。
+
+## 首笔提交、真实回归失败与修复
+
+首笔 `d3ea92e` 提交后 fetch/rebase 确认 main 仍为 `2cfe5df`，无冲突；[Draft PR #49](https://github.com/MilkyChocolate/PlugWorldIM/pull/49) 已创建。执行代理精化夹具后的成员验证脚本再次退出 0，46 项全部通过。随后真实执行创建回归脚本退出 1：67 项中 1 项失败，旧 `contractDescribesExactlyThisCreationRouteWithoutClaimingOtherRoutes` 把整个 OpenAPI 文件限制为一条路径，本轮合法扩展至三条导致 expected 1 / actual 3；创建 PG 25 项与其他 HTTP 41 项通过。
+
+主代理据此将白名单最小扩展到既有 GroupCreateHttpTest 的该方法：改为核对 `/v1/groups` 自身仅有 POST，并保留 OpenAPI 版本、201、目标上限和拒绝额外字段断言，不删除创建的实际行为测试。另清除新数据库夹具一处空白行尾空格。主代理接管运行完整 Java clean verify，覆盖创建、加人及既有鉴权/好友；结果尚未结束，不预填通过数。此处是真实失败及修复，区别于此前预先读审反馈。
