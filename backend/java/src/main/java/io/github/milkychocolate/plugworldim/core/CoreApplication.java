@@ -8,6 +8,9 @@ import org.springframework.beans.factory.ObjectProvider;
 import io.github.milkychocolate.plugworldim.config.PersistenceConfiguration;
 import io.github.milkychocolate.plugworldim.core.persistence.UserMapper;
 import io.github.milkychocolate.plugworldim.health.HealthController;
+import io.github.milkychocolate.plugworldim.core.im.Social;
+import io.github.milkychocolate.plugworldim.core.im.SocialHttp;
+import io.github.milkychocolate.plugworldim.core.persistence.FriendMapper;
 import javax.sql.DataSource;
 import org.mybatis.spring.annotation.MapperScan;
 import org.mybatis.spring.boot.autoconfigure.MybatisAutoConfiguration;
@@ -20,9 +23,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Configuration(proxyBeanMethods = false)
 @EnableAutoConfiguration(exclude = {DataSourceAutoConfiguration.class, MybatisAutoConfiguration.class})
 @Import({PersistenceConfiguration.class, HealthController.class, CoreAuth.class,
-        io.github.milkychocolate.plugworldim.core.im.OutboxConfiguration.class})
+        io.github.milkychocolate.plugworldim.core.im.OutboxConfiguration.class, SocialHttp.class})
 @MapperScan(basePackageClasses = UserMapper.class)
 public class CoreApplication {
+    @Bean Social social(FriendMapper friends, AuthService auth, TransactionTemplate transaction) {
+        return new Social(friends, auth, transaction);
+    }
     @Bean AuthService authService(UserMapper users, SessionMapper sessions, TransactionTemplate transaction,
                                  Config config, ObjectProvider<RevocationWriter> revocations) {
         return new AuthService(users,sessions,transaction,config,revocations);
