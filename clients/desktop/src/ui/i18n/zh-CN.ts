@@ -143,6 +143,7 @@ export default {
   "friends.searchHint": "搜索准确用户名并添加好友。",
   "friends.added": "好友已添加，唯一私聊已建立",
   "friends.failed": "好友加载失败，可重试。",
+  "friends.showingSaved": "刷新失败，仍可使用上次保存的好友列表。",
   "friends.syncFailed": "好友同步失败，可重试或重连。",
   "friends.searchFailed": "搜索失败，请检查用户名后重试。",
   "friends.addFailed": "添加好友失败，请重试。",

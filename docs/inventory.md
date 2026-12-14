@@ -1,6 +1,8 @@
 # PW-01 盘点汇总
 
-**2026-12-14 · [#9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) · BLOCKED**。main `935461f` 已包含 Java 鉴权、会话撤销组件、正式迁移、数据库权限和部署配置。甲已验证隔离基础设施，在主线确认默认 Core 装配，复核了 #42 的好友事务，另完成 [#44](https://github.com/MilkyChocolate/PlugWorldIM/issues/44) 客户端首阶段本地验证。完整产品尚未验收。
+**2026-12-14 · [#9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) · 甲的盘点和汇总已结项**。按负责人决定，甲完成本人核对、汇总及独立构建验证后即可关闭 #9。各成员的许可与接口结论由本人通过 #2、#16、#11 跟进。分发前的第三方声明复核和安装版联合验收仍需单独完成。
+
+甲在无私有输入的 `32f92a7` 独立检出验证 15 项隔离检查、74 项客户端测试、NSIS 打包和 JDK 21 的 236 项 Maven 测试，均退出 0。正式镜像构建遇到依赖下载失败，改用已验证的同一 JAR 和官方 JRE 21 运行层。在隔离六服务环境运行 [#55](https://github.com/MilkyChocolate/PlugWorldIM/pull/55) 的 HTTPS/WSS 六组检查通过。桌面侧联调发现的好友离线恢复问题见 [#56](desktop-inventory.md)。以下保留先前各轮盘点记录。
 
 ## 已收到的证据
 
@@ -40,7 +42,7 @@ Windows x64。测试仅使用本项目代码、临时数据和独立实例。下
 
 ## 可以推进的范围和阻塞项
 
-按 [#16](https://github.com/MilkyChocolate/PlugWorldIM/issues/16) 的 G0 条件，分项启动看该项所需材料、使用许可和接口确认。全工程的干净构建是 #9 的最终验收项。以下判断不扩大已获授权的范围。
+按 [#16](https://github.com/MilkyChocolate/PlugWorldIM/issues/16) 的 G0 条件，分项启动看该项所需材料、使用许可和接口确认。甲已在 #9 记录干净构建结果。以下判断不扩大已获授权的范围。
 
 - **可继续**核对公开接口、运行独立检查和补齐缺项。各分支的现有工作按原任务跟踪。
 - **客户端首阶段已获授权**。负责人确认桌面、SDK 代码及 3 个图像文件的使用和公开分发范围。没有随附字体文件。第三方依赖的分发核对及服务联调仍未完成，见[实际接入](desktop-inventory.md)。
@@ -53,7 +55,7 @@ Windows x64。测试仅使用本项目代码、临时数据和独立实例。下
 
 独立标识覆盖 Java 包/Maven 坐标、产品与应用 ID、凭据命名空间、数据库目录、Compose/镜像名、资源及锁文件引用。主线 Java 组件已使用根包 `io.github.milkychocolate.plugworldim`。桌面标识 `io.github.milkychocolate.plugworldim.desktop` 已用于本地应用和 Windows 凭据命名空间。
 
-每人提交本项目目标文件、可用/缺失、许可结论、独立构建依赖、真实验证命令/退出码及修复建议。四人确认之后从不含来源文件的干净检出验证构建、测试、部署；通过前不关闭 PW-01、不创建 course-base。
+每人提交本项目目标文件、可用/缺失、许可结论、独立构建依赖、真实验证命令/退出码及修复建议。甲的 #9 按本人交付关闭，其他分项由相应负责人跟踪。course-base 仍按项目的基线条件执行。
 
 ## 后续逐项记录模板
 

@@ -143,6 +143,7 @@ export default {
   "friends.searchHint": "Search the exact username and add a friend.",
   "friends.added": "Friend added; unique private chat ready",
   "friends.failed": "Could not load friends. Retry.",
+  "friends.showingSaved": "Could not refresh friends. You can still use the last saved list.",
   "friends.syncFailed": "Friend sync failed. Retry or reconnect.",
   "friends.searchFailed": "Search failed. Check the username and retry.",
   "friends.addFailed": "Could not add friend. Retry.",

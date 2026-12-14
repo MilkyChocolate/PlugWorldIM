@@ -143,6 +143,7 @@ export default {
   "friends.searchHint": "正確なユーザー名で検索して追加してください。",
   "friends.added": "友だちを追加しました。個別チャットを開始できます",
   "friends.failed": "友だちを読み込めませんでした。再試行してください。",
+  "friends.showingSaved": "更新できませんでした。前回保存した友だちリストを引き続き利用できます。",
   "friends.syncFailed": "友だちの同期に失敗しました。再試行するか再接続してください。",
   "friends.searchFailed": "検索できませんでした。ユーザー名を確認して再試行してください。",
   "friends.addFailed": "友だちを追加できませんでした。再試行してください。",

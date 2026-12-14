@@ -38,13 +38,15 @@ const step = (sql: string, binds: Bind[] = [], expected: number | null = null): 
 // Every account has exactly one cursor row; no schema-level business trigger.
 const assert = (condition: string, binds: Bind[]): Statement =>
   step("UPDATE user_cursor SET cursor=cursor WHERE singleton=1 AND (" + condition + ")", binds, 1);
-const memberVersionSql =
-  "COALESCE((SELECT CAST(version AS TEXT) FROM snapshots WHERE kind='conversation.changed'),'-1')";
+type SnapshotKind = "friend.changed" | "conversation.changed";
+const snapshotVersionSql = "COALESCE((SELECT CAST(version AS TEXT) FROM snapshots WHERE kind=?),'-1')";
+const expectVersion = (kind: SnapshotKind, version: string): Statement =>
+  assert(snapshotVersionSql + "=?", [kind, version]);
 
 // Compare each affected member independently. A high revision for one user
 // must not suppress a different user's first event in the same conversation.
 function storeSnapshot(
-  kind: string,
+  kind: SnapshotKind,
   actor: string,
   rows: Friend[] | MemberRow[],
   events?: UserEvent[],
@@ -252,9 +254,10 @@ export class Repository {
     uuid(page.requestId);
     const statements: Statement[] = [assert("cursor=?", [expectedCursor])];
     if (page.events.length) {
-      const { actor, friends, members, memberVersion } = validatedSnapshots(page, snapshots);
+      const { actor, friends, friendVersion, members, memberVersion } = validatedSnapshots(page, snapshots);
       statements.push(assert("NOT EXISTS(SELECT 1 FROM snapshots WHERE actor<>?)", [actor]));
       if (friends) {
+        if (friendVersion !== undefined) statements.push(expectVersion("friend.changed", friendVersion));
         statements.push(
           storeSnapshot(
             "friend.changed",
@@ -265,7 +268,8 @@ export class Repository {
         );
       }
       if (members) {
-        if (memberVersion !== undefined) statements.push(assert(memberVersionSql + "=?", [memberVersion]));
+        if (memberVersion !== undefined)
+          statements.push(expectVersion("conversation.changed", memberVersion));
         statements.push(
           storeSnapshot(
             "conversation.changed",
@@ -333,7 +337,10 @@ export class Repository {
     );
     await this.db.transaction(statements);
   }
-  private async snapshot<T>(kind: string, validate: (data: unknown, actor: string) => T[]): Promise<T[]> {
+  private async snapshot<T>(
+    kind: SnapshotKind,
+    validate: (data: unknown, actor: string) => T[],
+  ): Promise<T[]> {
     const rows = await this.db.query("SELECT actor,payload FROM snapshots WHERE kind=?", [kind]);
     if (!rows.length) return [];
     const [actor, payload] = rows[0];
@@ -346,17 +353,32 @@ export class Repository {
   async members(): Promise<MemberRow[]> {
     return this.snapshot("conversation.changed", memberList);
   }
-  async membersVersion(): Promise<string> {
-    const [[value]] = await this.db.query("SELECT " + memberVersionSql, []);
+  private async snapshotVersion(kind: SnapshotKind): Promise<string> {
+    const [[value]] = await this.db.query("SELECT " + snapshotVersionSql, [kind]);
     if (!value || !/^(?:-1|0|[1-9]\d*)$/.test(value)) throw new WireFailure();
     return value;
   }
+  friendsVersion(): Promise<string> {
+    return this.snapshotVersion("friend.changed");
+  }
+  membersVersion(): Promise<string> {
+    return this.snapshotVersion("conversation.changed");
+  }
   // Standalone full refreshes do not acknowledge any user events. Compare
   // against the version observed before starting the scan when reads overlap.
+  async replaceFriends(actor: string, friends: Friend[], expectedVersion: string): Promise<void> {
+    const owner = uuid(actor);
+    await this.db.transaction([
+      assert("NOT EXISTS(SELECT 1 FROM snapshots WHERE actor<>?)", [owner]),
+      expectVersion("friend.changed", expectedVersion),
+      storeSnapshot("friend.changed", owner, friendList({ friends }, owner)),
+    ]);
+  }
   async replaceMembers(actor: string, members: MemberRow[], expectedVersion?: string): Promise<void> {
     const owner = uuid(actor);
     const statements = [assert("NOT EXISTS(SELECT 1 FROM snapshots WHERE actor<>?)", [owner])];
-    if (expectedVersion !== undefined) statements.push(assert(memberVersionSql + "=?", [expectedVersion]));
+    if (expectedVersion !== undefined)
+      statements.push(expectVersion("conversation.changed", expectedVersion));
     statements.push(storeSnapshot("conversation.changed", owner, memberList(members, owner)));
     await this.db.transaction(statements);
   }

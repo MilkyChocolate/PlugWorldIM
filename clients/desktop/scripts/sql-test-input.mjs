@@ -24,4 +24,5 @@ const membership = page("membership.changed", 3);
 membership.events[0].userId = peer;
 await repo.userPage(membership, "opaque2", false, { actor, members, memberVersion: "0" });
 await repo.replaceMembers(actor, members, "1");
+await repo.replaceFriends(actor, [friend], "0");
 await writeFile(process.argv[2], JSON.stringify(batches), { flag: "wx" });

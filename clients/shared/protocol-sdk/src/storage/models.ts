@@ -5,7 +5,8 @@ export interface UserSnapshots {
   actor: string;
   friends?: Friend[];
   members?: MemberRow[];
-  /** Local generation captured before reading the first page of a full snapshot. */
+  /** Local versions captured independently before reading each full snapshot. */
+  friendVersion?: string;
   memberVersion?: string;
 }
 
