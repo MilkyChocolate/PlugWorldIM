@@ -2,7 +2,7 @@
 
 本模块使用 Java 21、Spring Boot 3.5.16、MyBatis Starter 3.0.5。一个可执行 JAR 提供 `gateway`、`core` 两种角色，采用标准 Maven 源码、测试和资源目录。
 
-当前实现包含角色装配、注册、登录、本人资料、用户名搜索、刷新凭据轮换和会话校验。Gateway 提供鉴权 HTTP 转发、WebSocket 身份绑定、心跳及数据库轮询撤销检查。文本消息转发、NATS 实时推送及完整部署仍在后续任务中。
+当前实现包含角色装配、注册、登录、本人资料、用户名搜索、刷新凭据轮换和会话校验。Core 默认装配好友服务，Gateway 转发好友列表与加好友请求。Gateway 另提供鉴权 HTTP 转发、WebSocket 身份绑定、心跳及数据库轮询撤销检查。文本消息转发、NATS 实时推送及完整部署仍在后续任务中。
 
 退出与替换登录在同一事务写入撤销事件。Core 入口显式导入 `OutboxConfiguration`，通过 `RevocationWriter` 使用生产 `TransactionalSessionOutbox`；Gateway 不加载写入器。任一事件写入失败都会回滚会话变更。部署前须执行正式数据库迁移。当前尚未启动 NATS 后台发布任务，事件保留为待发布记录；Gateway 仍通过数据库复核会话。
 
