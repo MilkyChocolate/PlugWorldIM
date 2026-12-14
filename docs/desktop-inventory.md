@@ -4,7 +4,7 @@
 
 ## PW-04 首阶段 · 2026-12-14
 
-甲在 [#44](https://github.com/MilkyChocolate/PlugWorldIM/issues/44) 接入 [Windows 桌面](../clients/desktop/package.json)和[协议 SDK](../clients/shared/protocol-sdk/package.json)，实现提交 `c54ad87`。负责人已确认这两部分代码的改造、公开提交和分发权限。下方原始盘点中的只读限制及工具缺项记录当时情况。
+甲在 [#44](https://github.com/MilkyChocolate/PlugWorldIM/issues/44) 接入 [Windows 桌面](../clients/desktop/package.json)和[协议 SDK](../clients/shared/protocol-sdk/package.json)，实现提交 `4d12f8a`。负责人已确认这两部分代码的改造、公开提交和分发权限。下方原始盘点中的只读限制及工具缺项记录当时情况。
 
 ### 资源和依赖
 
@@ -28,6 +28,10 @@
 | 原生 | 常规 5 项和单独执行的 `sdk_transactions` 通过。使用独立凭据测试槽位和临时数据库。验证凭据轮换与删除、配置、请求目标限制、账号分库、回滚、v3 建库和快照提交 |
 | 界面抽查 | 临时无头 Edge 使用本地构建和模拟 IPC。中英文、960 × 700 与 1280 × 840、快捷键可用与不可用组合下，登录与注册 16 项、独立设置组件 8 项通过。未提交真实表单 |
 | 打包 | 本地生成 x64 EXE 与 NSIS 安装包。安装、卸载、实际托盘、通知、快捷键冲突、完整离线重开和[六场景](acceptance.md)为 NOT_RUN |
+
+另在隔离副本用临时 JUnit 测试调用桌面 Auth、FriendHttp 和 nativeFetch。测试只在 IPC 边界替换为内存凭据和回环 HTTP 转发。JDK 25.0.2、Maven 3.9.15、默认 Core 和 Gateway、正式两版 DDL 与隔离 PostgreSQL 下，12 项断言通过。覆盖注册两人、登录、资料、搜索、好友列表、首次 PUT 201、相同目标 PUT 200、刷新和退出 204。另查到 1 条好友关系和 4 条同步事件。首次沙箱编译遇到访问拒绝，正常权限下离线复测通过。该临时用例不计入 49 项，未经过 Caddy、TLS 或 WSS。
+
+干净检出首轮打包时，Tauri 将 Cargo.toml 写为 LF，启用自动换行转换的 Windows 检出显示文件已修改，内容差异为空。仅在原生目录固定该文件使用 LF。打包时 CLI 提示静态运行库配置将弃用，当前构建成功。
 
 本阶段服务固定为 `https://localhost:8443` 和 `wss://localhost:8443/v1/ws`。用户身份来自绑定会话。Windows 凭据槽位按服务、账号和会话区分，SQLite 按账号 UUID 分库。未确认发送保留原文和请求 ID。好友与会话通知各自读取完整快照，校验失败不提交本页游标。成员事件仍缺对象键，拒绝该页并保留进度。群快照适配待联调，未开放群写入界面。
 

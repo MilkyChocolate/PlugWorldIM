@@ -1,6 +1,6 @@
 # PW-01 盘点汇总
 
-**2026-12-14 · [#9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) · BLOCKED**。main `86fed49` 已包含 Java 鉴权、会话撤销组件、正式迁移、数据库权限和部署配置。甲已验证隔离基础设施，在主线确认默认 Core 装配，复核了 #42 的好友事务，另完成 [#44](https://github.com/MilkyChocolate/PlugWorldIM/issues/44) 客户端首阶段本地验证。完整产品尚未验收。
+**2026-12-14 · [#9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) · BLOCKED**。main `935461f` 已包含 Java 鉴权、会话撤销组件、正式迁移、数据库权限和部署配置。甲已验证隔离基础设施，在主线确认默认 Core 装配，复核了 #42 的好友事务，另完成 [#44](https://github.com/MilkyChocolate/PlugWorldIM/issues/44) 客户端首阶段本地验证。完整产品尚未验收。
 
 ## 已收到的证据
 
@@ -9,7 +9,7 @@
 | 甲 · `clients/desktop`、`clients/shared/protocol-sdk` | [桌面与 SDK 清单及对接答复](desktop-inventory.md)覆盖依赖、资源、鉴权、回执和分页。已核对丁的 [SDK 问题清单](ding-sdk-review.md)，并答复[好友回执](https://github.com/MilkyChocolate/PlugWorldIM/issues/23#issuecomment-7688725010)、[成员标识](https://github.com/MilkyChocolate/PlugWorldIM/issues/19#issuecomment-7688727990)和[失败恢复](https://github.com/MilkyChocolate/PlugWorldIM/issues/24#issuecomment-7688741673) | 已完成客户端独立构建、账号分库与本地打包。离线整机重开、安装及服务联调 NOT_RUN |
 | 乙 · [#2](https://github.com/MilkyChocolate/PlugWorldIM/issues/2) Java、Gateway 与鉴权 | [#33](https://github.com/MilkyChocolate/PlugWorldIM/pull/33) 和 [#38](https://github.com/MilkyChocolate/PlugWorldIM/pull/38) 已合入。甲在 `88d25bd` 复跑 66 项，并用临时客户端验证默认 Core 接线，12 项会话断言通过 | 生产调度、容器及 Caddy 业务转发仍待联调 |
 | 丙 · [#16](https://github.com/MilkyChocolate/PlugWorldIM/issues/16#issuecomment-7675490485) 已完成丙侧盘点 | [#34](https://github.com/MilkyChocolate/PlugWorldIM/pull/34)、[#36](https://github.com/MilkyChocolate/PlugWorldIM/pull/36)、[#40](https://github.com/MilkyChocolate/PlugWorldIM/pull/40) 已合入。迁移、权限与基础设施复测见下表。好友事务及 HTTP 契约已随 [#42](https://github.com/MilkyChocolate/PlugWorldIM/pull/42) 合入 | [#22](https://github.com/MilkyChocolate/PlugWorldIM/issues/22) 仍缺 Java 容器健康检查与真实服务联调。默认好友路由已接入，群操作和成员事件消费未验 |
-| 丁 · [#11](https://github.com/MilkyChocolate/PlugWorldIM/issues/11) 消息、Outbox 与同步 | [#37](https://github.com/MilkyChocolate/PlugWorldIM/pull/37) 合入[会话撤销事务写入与单批发布](outbox-contract.md)。丁另报告 6 项独立 PostgreSQL/NATS 测试。甲已复测主线 Maven 和独立组件 | 甲未复跑独立 NATS 测试。生产连接、周期调度和 Gateway 消费未接通。消息持久化、提交后 ACK、分页查询及[集成用例](ding-integration-cases.md)仍待验证 |
+| 丁 · [#11](https://github.com/MilkyChocolate/PlugWorldIM/issues/11) 消息、Outbox 与同步 | [#37](https://github.com/MilkyChocolate/PlugWorldIM/pull/37) 合入[会话撤销事务写入与单批发布](outbox-contract.md)。丁另报告 6 项独立 PostgreSQL/NATS 测试。甲已复测主线 Maven 和独立组件 | 甲未复跑独立 NATS 测试。[#46](https://github.com/MilkyChocolate/PlugWorldIM/pull/46) 已接入撤销调度和 Gateway 消费，甲未复跑 NATS 端到端测试。消息持久化、提交后 ACK、分页查询及[集成用例](ding-integration-cases.md)仍待验证 |
 
 ### 2026-12-14 · 甲的复测
 

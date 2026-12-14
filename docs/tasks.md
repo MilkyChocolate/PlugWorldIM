@@ -1,13 +1,13 @@
 # 任务表
 
-2026-12-14 · 甲（nilesthump）经负责人授权启动 [PW-04 首阶段 #44](https://github.com/MilkyChocolate/PlugWorldIM/issues/44)，以 main `86fed49` 为基线。[PW-01 全组盘点](inventory.md)继续跟踪未决接口与验收。
+2026-12-14 · 甲（nilesthump）经负责人授权启动 [PW-04 首阶段 #44](https://github.com/MilkyChocolate/PlugWorldIM/issues/44)，以 main `935461f` 为基线。[PW-01 全组盘点](inventory.md)继续跟踪未决接口与验收。
 
 | 编号 | 标题与范围 | GitHub Issue | 负责人 / 可协助复核者 | 依赖 | 状态 | 最低验收 / 证据 |
 | --- | --- | --- | --- | --- | --- | --- |
 | PW-00 | 协作入口、模板、基础检查 | [流程 PR #28](https://github.com/MilkyChocolate/PlugWorldIM/pull/28) | 丙（本轮额外承担） / 乙 | 无 | IN_PROGRESS | 初始化已发布，保护与流程修订已合入 `4cb8b5d`。[验证记录](bootstrap-validation.md)，结项由丙确认 |
 | PW-01 | 代码、许可、构建依赖与协议清单 | [总任务 #9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9)、[乙 #2](https://github.com/MilkyChocolate/PlugWorldIM/issues/2)、[丙 #16](https://github.com/MilkyChocolate/PlugWorldIM/issues/16)、[丁 #11](https://github.com/MilkyChocolate/PlugWorldIM/issues/11) | 甲 / 全员 | PW-00 | BLOCKED | [PR #10](https://github.com/MilkyChocolate/PlugWorldIM/pull/10) 汇总首轮材料，甲已[答复好友和成员事件](desktop-inventory.md)。逐项许可、全员确认及独立构建部署未完成 |
 | PW-02 | 数据迁移、PostgreSQL、NATS 与部署 | [#17](https://github.com/MilkyChocolate/PlugWorldIM/issues/17)，#19–#22 | 丙 / 丁 | PW-01 | IN_PROGRESS | [#34](https://github.com/MilkyChocolate/PlugWorldIM/pull/34) 已合入执行器与两版正式迁移。[#36](https://github.com/MilkyChocolate/PlugWorldIM/pull/36) 角色权限与 [#40](https://github.com/MilkyChocolate/PlugWorldIM/pull/40) 基础设施已合入，六服务集成待验 |
-| PW-03 | Java 装配、Gateway、CoreAuth 与鉴权 Mapper | [#1](https://github.com/MilkyChocolate/PlugWorldIM/issues/1)，#3–#8 | 乙 / 丙 | PW-01、PW-02 | IN_PROGRESS | [#33](https://github.com/MilkyChocolate/PlugWorldIM/pull/33) 与 [#38](https://github.com/MilkyChocolate/PlugWorldIM/pull/38) 已合入，默认 Core 装配复测 66 项通过。生产调度及容器联调待验 |
+| PW-03 | Java 装配、Gateway、CoreAuth 与鉴权 Mapper | [#1](https://github.com/MilkyChocolate/PlugWorldIM/issues/1)，#3–#8 | 乙 / 丙 | PW-01、PW-02 | IN_PROGRESS | [#33](https://github.com/MilkyChocolate/PlugWorldIM/pull/33) 与 [#38](https://github.com/MilkyChocolate/PlugWorldIM/pull/38) 已合入，默认 Core 装配复测 66 项通过。[#46](https://github.com/MilkyChocolate/PlugWorldIM/pull/46) 已接入撤销调度，容器联调待验 |
 | PW-04 | Windows 工作区、SDK 与安装包 | [首阶段 #44](https://github.com/MilkyChocolate/PlugWorldIM/issues/44) | 甲 / 乙 | PW-01 分项授权 | IN_PROGRESS | [本机编译、49 项测试及 NSIS 构建](desktop-inventory.md)通过。桌面联调、群功能、原生交互及安装联调待验 |
 | PW-05 | 好友、私聊、群与 HTTP 文档 | [#18](https://github.com/MilkyChocolate/PlugWorldIM/issues/18)，#23–#26 | 丙 / 丁 | PW-02、PW-03 | IN_PROGRESS | [#42](https://github.com/MilkyChocolate/PlugWorldIM/pull/42) 已合入好友事务和 HTTP 契约，[#45](https://github.com/MilkyChocolate/PlugWorldIM/pull/45) 已接入默认路由，群回执及成员权限待验 |
 | PW-06 | 消息、Outbox 与 WSS 文档 | [#12](https://github.com/MilkyChocolate/PlugWorldIM/issues/12)、[#13](https://github.com/MilkyChocolate/PlugWorldIM/issues/13) | 丁 / 甲 | PW-02、PW-03 | IN_PROGRESS | [#32](https://github.com/MilkyChocolate/PlugWorldIM/pull/32) 及 [#37](https://github.com/MilkyChocolate/PlugWorldIM/pull/37) 已合入请求校验、撤销写入和单批发布。消息写入、ACK 与生产重投待联调 |
