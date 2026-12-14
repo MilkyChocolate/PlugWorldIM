@@ -12,6 +12,14 @@
 
 两个可选配置项均以正整数毫秒计。Core 每批结束后等待 `revocationPollMillis`（默认 1000）再尝试。关闭时先停止领取，等待当前批次最多 `revocationStopTimeoutMillis`（默认 15000），再由 Spring 销毁连接。超时会中断工作线程并报告停止异常，未标记的事件可在下次启动重试。停止等待上限必须短于 `spring.lifecycle.timeout-per-shutdown-phase`，部署时还需给容器留出足够的优雅停机时间。
 
+## 消息发送入口
+
+Gateway 只接受已绑定连接的 `message.send`。按原始 UTF-8 字节限制帧大小，核验当前会话和请求后，通过内部 `POST /internal/messages/send` 携带绑定时的 Bearer 访问 Core。该地址不属于 Gateway 公共 HTTP 路由。Core 再次鉴权和校验请求。
+
+接入事务服务时，Core 注入 `MessageHttp.Sender`。服务必须在事务内重新核验身份和成员资格，提交后返回首次保存的回执。Gateway 核对请求号、会话、消息标识、序号和时间，才返回 `committed`。已知参数、权限和冲突错误返回 `rejected`。缺少服务、提交结果未知或回执不匹配时关闭连接，不发送成功或确定失败回执，重试应沿用原请求号。
+
+当前主线尚未装配消息事务服务。发送回执和接收方 `message.created` 推送是两条独立链路。详见[消息约定](../../docs/wss.md)。
+
 ## 增量同步入口
 
 Gateway 转发 `POST /v1/sync/user` 和 `POST /v1/sync/conversation`。Core 要求单一 Bearer 凭据和 UTF-8 JSON。请求上限为 65536 字节，拒绝查询参数、重复键及尾随内容。数值在转成整数前按精确值验证。Core 在解析请求和验证身份后检查版本、结构和用户游标。

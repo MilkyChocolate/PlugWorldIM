@@ -36,7 +36,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @EnableAutoConfiguration(exclude = {DataSourceAutoConfiguration.class, MybatisAutoConfiguration.class})
 @Import({PersistenceConfiguration.class, NatsConfiguration.class, HealthController.class, CoreAuth.class,
         io.github.milkychocolate.plugworldim.core.im.OutboxConfiguration.class, SocialHttp.class, GroupsHttp.class,
-        SyncHttp.class})
+        SyncHttp.class, MessageHttp.class})
 @MapperScan(basePackageClasses = UserMapper.class)
 public class CoreApplication {
     @Bean SyncCursor syncCursor(Config config) {
