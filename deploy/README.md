@@ -2,8 +2,9 @@
 
 This directory configures PostgreSQL 16, NATS 2.10, a one-shot migrator, Java Core,
 Java Gateway and Caddy. Infrastructure acceptance is separate from application
-integration. Java HTTPS/WSS, production event scheduling and NATS delivery remain
-NOT_RUN in this task and are covered by #22.
+integration. The original infrastructure-only acceptance below does not certify
+Java HTTPS/WSS or production event delivery. Their reproducible integration entry
+is described under "Application integration (#22)" below.
 
 ## Prepare and start
 
@@ -43,8 +44,7 @@ Only `127.0.0.1:8443` is published by default. Override the port when preparing
 configuration so the generated Gateway `publicOrigin` matches the external origin.
 No PostgreSQL, NATS, Core or Gateway ports are published. Caddy forwards `/v1/*`,
 including WebSocket upgrades at `/v1/ws`, to Gateway; Gateway's current HTTP routes
-proxy authentication and user requests to Core. New business HTTP routes still need
-Gateway integration by its owner. No Core bypass is configured.
+proxy authentication, user, friend and group requests to Core. No Core bypass is configured.
 
 `/__infra/tls-health` returns `caddy-tls-ok` without contacting Java. Caddy's private
 loopback HTTP healthcheck verifies only its own process. PostgreSQL uses
@@ -91,3 +91,81 @@ it contains credentials and must stay local. Normal `down` keeps persistent volu
 Do not use global prune. Destructive schema rollback requires a backup and the
 explicit safe-rollback controls described in `contracts/database/README.md`; stopping
 containers is not a database rollback.
+
+## Application integration (#22)
+
+Use Python 3.10+ with `websockets` providing `websockets.sync.client`, Docker Engine
+and Compose. On Windows, start Docker Desktop's Linux engine first. The runner uses
+an isolated Docker CLI configuration and its Linux-engine named pipe. On Linux or
+WSL, run inside that environment with a working native Docker CLI/engine connection
+and Python dependencies; Windows paths cannot be reused as Linux bind mounts.
+
+```powershell
+powershell -NoProfile -File scripts/verify-deploy-integration.ps1
+```
+
+The equivalent Linux entry is `python3 tests/deploy/test_deploy_integration.py`.
+This command always creates a unique disposable Compose project, random loopback
+port and fresh private configuration. It builds the actual migration and Java
+Dockerfiles, then uses the same Java image for both production roles; a host-built
+JAR or substitute server cannot satisfy this check. Image identity and the public
+CA SHA-256 fingerprint are printed without credentials. A build or missing
+dependency fails the run; zero executed tests is not acceptance.
+
+The six integration tests check formal migration/role permissions, reuse the
+existing `backend/java/verify-deployment.py` HTTPS/WSS scenarios, prove automatic
+revocation publication with both the exact session's `published_at` and NATS traffic,
+stop NATS and verify pending-then-published recovery, terminate/restart Core, recreate
+containers while retaining volumes, and inject migration failure to reject role
+startup. The business script's checks are included in these six tests, not an
+additional independent test count. Gateway database polling can also close a revoked
+socket; socket closure alone does not establish NATS publication.
+
+Core and Gateway now default to a 75-second `stop_grace_period`, configurable via
+`PWIM_CORE_STOP_GRACE_PERIOD` and `PWIM_GATEWAY_STOP_GRACE_PERIOD`. Docker's default
+10 seconds is shorter than Core's default 15-second publisher stop deadline. The
+75-second baseline allows two default Spring shutdown-phase budgets of 30 seconds
+plus 15 seconds of process cleanup margin. This is a conservative budget for the
+current assembly, not a guarantee for arbitrary added phases or custom deadlines.
+If changing Spring lifecycle timeouts or the publisher deadline, reassess the full
+shutdown path and increase the Compose budget accordingly. The integration runner
+rejects less than 75 seconds. An orderly JVM SIGTERM exit (143 or 0) and no OOM are
+checked; this does not independently prove shutdown ordering during an active batch.
+The Java lifecycle tests provide the separate ordering evidence.
+
+Before removing test resources, the runner verifies their Compose project labels;
+it never prunes Docker globally. Normal same-volume recreation retains credentials
+and data. Final test cleanup removes only the generated project's volumes. Private
+configuration and failure logs remain below TEMP for local diagnosis and must not
+be uploaded. No certificates, keys, configuration or database contents belong in
+public test evidence.
+
+Java image health probes/Core and Gateway Compose healthchecks remain BLOCKED until
+the image owner supplies an executable probe. Successful integration does not turn
+these running containers into independently monitored healthy services. Installed
+Windows client acceptance and message/sync scenarios remain separate tasks.
+
+### Windows client trust handoff
+
+For the actual deployment at `https://localhost:8443` and
+`wss://localhost:8443/v1/ws`, export only its public CA using the earlier `compose cp`
+command. Verify the SHA-256 certificate fingerprint with the deployment operator
+over the agreed channel before configuring trust. On Windows this command prints
+the certificate fingerprint, not its private key:
+
+```powershell
+$ca = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 "$env:TEMP/pwim-dev-config/root.crt"
+$sha = [System.Security.Cryptography.SHA256]::Create()
+try { ([BitConverter]::ToString($sha.ComputeHash($ca.RawData))).Replace('-', '').ToLowerInvariant() }
+finally { $sha.Dispose(); $ca.Dispose() }
+```
+
+Re-export and re-verify the fingerprint after deleting/recreating `caddy-data`;
+container recreation with that volume retained should preserve it. Share only the
+verified fingerprint and endpoint in public evidence. Hand over the public
+certificate locally, never the CA private key. The integration test trusts the CA
+only inside its Python process and does not install system trust. The desktop owner
+must separately verify Rust native HTTPS and WebView2 WSS in the isolated Windows
+environment, distinguish test-process trust from installed-client/system trust,
+and record their actual result. No automatic system certificate installation is
+performed by this runner.
