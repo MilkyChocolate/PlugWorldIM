@@ -32,4 +32,8 @@ AI 建议以 (actor, requestId) 查找创建回执，先对原始 1–100 个目
 
 负责人要求首笔提交后先同步最新 main、处理冲突及复测，暂缓 Draft PR。主代理独立复验尚未执行，后续只按实际结果补录。成功重试测试模拟提交后未使用首次响应再重试，并未注入真实网络丢包；另有延迟约束触发器在真实 COMMIT 阶段失败验证回滚。
 
+首笔实现提交后，主代理 fetch 发现甲的 PR #47 已合入 main `52b435a`，主要新增桌面、协议 SDK 和本地资源。个人分支 rebase 成功，无冲突，产品提交变为 `cb5b86243e605a83a586a1ab35c75a5cc3845122`。读审新 SDK 的 `/v1/groups`、201 状态、四个回执字段及排序规则，与本次创建接口一致；这属于静态兼容检查，不代表桌面联调。主代理随后在该候选执行完整 Java `mvn -B -f backend/java/pom.xml clean verify`，退出 0、BUILD SUCCESS：185 项，失败/错误/跳过均 0，包含建群 PostgreSQL 25、HTTP 42，不与子代理专项重复相加。命令使用本机 Maven 完整路径，设置 PWIM_GROUP_PSQL、PWIM_SOCIAL_PSQL 指向 PostgreSQL 16 客户端，PWIM_GROUP_PYTHON=python。verify-bootstrap 及 test-bootstrap 的 15 项隔离检查均退出 0。
+
+默认 Maven 测试未执行 NatsRevocationIT；建群默认 Core/Gateway 入口、HTTPS、桌面及同步消费联调均 NOT_RUN。后续只补验证记录与索引，不改变已测产品代码；本轮不创建 PR、不合并或关闭 #24。
+
 预定验证使用独立 PostgreSQL 16 集群、本项目正式角色配置与迁移、真实受限 Core LOGIN，以及生产 MyBatis XML/AuthService/TransactionTemplate。HTTP 使用显式测试装配，不冒充默认 Core/Gateway、HTTPS、完整部署或实际同步消费已完成。故障仅在隔离临时集群注入，回退不自动删除业务数据。
