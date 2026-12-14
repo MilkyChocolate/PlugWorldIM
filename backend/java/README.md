@@ -59,7 +59,19 @@ java -jar backend/java/target/plugworldim-server-0.1.0-SNAPSHOT.jar core
 docker build -t plugworldim-java:dev backend/java
 ```
 
-Compose、数据库迁移和凭据挂载由 PW-02 提供。JAR 联测覆盖本机进程，容器网络、挂载权限和 Caddy HTTPS/WSS 需在部署环境另行验收。
+Compose、数据库迁移和凭据挂载由 PW-02 提供。容器网络、挂载权限和 Caddy HTTPS/WSS 通过下面的部署验收单独验证。
+
+### 检查本地 HTTPS/WSS 部署
+
+按 [部署步骤](../../deploy/README.md) 启动独立测试项目，等待迁移成功、双角色启动和 Caddy 签发本地证书。以下 PowerShell 示例沿用部署文档的配置目录和默认端口，使用已安装 `websockets==15.0.1` 的 Python 3.10+ 测试环境。证书只传给本次客户端，不修改系统信任库。
+
+```powershell
+$local = Join-Path $env:TEMP 'pwim-dev-config'
+docker compose --env-file "$local/compose.env" -f deploy/compose.yaml cp caddy:/data/caddy/pki/authorities/local/root.crt "$local/root.crt"
+python backend/java/verify-deployment.py --ca "$local/root.crt" --port 8443 --isolated
+```
+
+`--isolated` 表示已确认目标为隔离测试环境。每次执行都会在 localhost 的指定端口创建三个随机测试账号、两条好友关系、私聊和群组数据，退出后仍保留在测试卷中。不要对共享环境运行。脚本使用正常 Python 断言模式，检查 TLS、未授权请求、注册登录、刷新重放、好友及群操作、分页、WebSocket 绑定、替换和退出关闭。成功时输出六行 PASS，任一失败返回非零。撤销通知也能由数据库定时复核触发，自动发布能力须另行验证。
 
 ## 后续接入约定
 

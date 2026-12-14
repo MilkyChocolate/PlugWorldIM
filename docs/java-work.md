@@ -2,7 +2,21 @@
 
 负责人：Anran-code。工作关联：[#1 PW-03](https://github.com/MilkyChocolate/PlugWorldIM/issues/1) 及子任务 #3–#8。本批采用作者自查，未记为独立评审。
 
-## 实现范围
+## 2026-12-14 容器与 HTTPS/WSS 验收
+
+乙在 `34e2866` 上验证 [#8](https://github.com/MilkyChocolate/PlugWorldIM/issues/8)。使用 WSL 2 Ubuntu 22.04、隔离网络、Docker Engine 29.10.2 和 Compose 5.8.1，按 [部署说明](../deploy/README.md) 生成独立配置。构建时通过临时代理访问依赖服务，Java 和迁移镜像分别用仓库 Dockerfile 构建，再用原 Compose 配置启动。未改动 Compose、Caddy、迁移脚本或系统证书信任库。
+
+| 检查 | 实测结果 |
+| --- | --- |
+| Java 21.0.13.1 镜像 | Maven 60 项通过，失败、错误、跳过均 0。双角色同一镜像，以 UID/GID 10001 运行 |
+| 制品 | 本次镜像 ID `sha256:99d6cf170258006a2a26be7635a0e0f7262fa16a1ddbbb5e10f6daf05dcf1f50`，两端 JAR SHA-256 均为 `c211e7ec3ed102a4259811ab3c158f60ee684fb7d5b30865a60b5205fa69b20f` |
+| 迁移与服务 | PostgreSQL 16.16、NATS 2.10.29 和 Caddy 2.11.9 健康。三步迁移退出 0，账本 2 行。Core、Gateway 通过各自内部健康检查，数据库均为 UP。仅 Caddy 发布回环 HTTPS 端口 |
+| [验收脚本](../backend/java/verify-deployment.py) | 按 [Java 说明](../backend/java/README.md) 使用 Python 3.10 和 websockets 15.0.1，六组检查通过。验证未绑定及无效凭据拒绝、刷新重放、好友与群回执、分页、WSS 心跳及撤销关闭。未确认隔离及关闭断言时均退出 2，错误信任链退出 1 |
+| 重建及故障复测 | Compose down 保留卷，再 up 后迁移记录、用户、会话和待发布数保持 2、6、6、4，六组复测通过。仅在该隔离环境停用 NATS 后六组仍通过，恢复后观察到两个 NATS 客户端连接 |
+
+首轮临时探针把 Caddy 的纯文本 404 当 JSON 解析，已改为只解析业务响应并复测。撤销检查保留数据库轮询，仍有待发布记录。周期自动发布、消息收发与 Windows 桌面联调 NOT_RUN。验收脚本会写测试数据，停止容器或回退代码不会清空数据库。
+
+## 首批实现范围（历史记录）
 
 已建立 Java 21、Spring Boot 3.5.16、MyBatis 3.0.5 工程及 Core/Gateway 双角色。认证实现、SQL、测试和本记录属于乙；未修改其他成员的业务模块、迁移、部署或 CI。
 
