@@ -3,6 +3,11 @@ package io.github.milkychocolate.plugworldim.core;
 import io.github.milkychocolate.plugworldim.ServiceRole;
 import io.github.milkychocolate.plugworldim.auth.*;
 import io.github.milkychocolate.plugworldim.config.Config;
+import io.github.milkychocolate.plugworldim.config.NatsConfiguration;
+import io.github.milkychocolate.plugworldim.core.im.RevocationPublisher;
+import io.nats.client.Connection;
+import java.time.Duration;
+import java.util.concurrent.TimeoutException;
 import io.github.milkychocolate.plugworldim.core.persistence.SessionMapper;
 import org.springframework.beans.factory.ObjectProvider;
 import io.github.milkychocolate.plugworldim.config.PersistenceConfiguration;
@@ -22,10 +27,33 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Configuration(proxyBeanMethods = false)
 @EnableAutoConfiguration(exclude = {DataSourceAutoConfiguration.class, MybatisAutoConfiguration.class})
-@Import({PersistenceConfiguration.class, HealthController.class, CoreAuth.class,
+@Import({PersistenceConfiguration.class, NatsConfiguration.class, HealthController.class, CoreAuth.class,
         io.github.milkychocolate.plugworldim.core.im.OutboxConfiguration.class, SocialHttp.class})
 @MapperScan(basePackageClasses = UserMapper.class)
 public class CoreApplication {
+    @Profile("!db-only")
+    @Bean RevocationPublisher revocationPublisher(RevocationPublisher.Transactions transactions, Connection nats) {
+        // A PONG from a new connection cannot confirm sends on the previous connection.
+        return new RevocationPublisher(work -> transactions.execute(mapper -> {
+            long reconnects = nats.getStatistics().getReconnects();
+            int count = work.applyAsInt(mapper);
+            if (count > 0 && reconnects != nats.getStatistics().getReconnects()) {
+                throw new IllegalStateException("NATS reconnected during revocation publication");
+            }
+            return count;
+        }), new RevocationPublisher.Transport() {
+            @Override public void publish(String subject, byte[] data) {
+                if (nats.getStatus() != Connection.Status.CONNECTED) {
+                    throw new IllegalStateException("NATS unavailable for revocation publication");
+                }
+                nats.publish(subject, data);
+            }
+            @Override public void flush(Duration timeout) throws TimeoutException, InterruptedException {
+                nats.flush(timeout);
+            }
+        });
+    }
+
     @Bean Social social(FriendMapper friends, AuthService auth, TransactionTemplate transaction) {
         return new Social(friends, auth, transaction);
     }

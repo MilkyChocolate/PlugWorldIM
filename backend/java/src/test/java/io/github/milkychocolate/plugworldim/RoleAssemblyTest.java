@@ -37,6 +37,7 @@ class RoleAssemblyTest {
         Config config = ConfigTest.config(directory);
         Class<?> entry = role == ServiceRole.CORE ? CoreApplication.class : GatewayApplication.class;
         new ApplicationContextRunner().withBean(Config.class, () -> config).withUserConfiguration(entry)
+                .withPropertyValues("spring.profiles.active=db-only")
                 .run(context -> {
                     assertThat(context).hasNotFailed().hasSingleBean(DataSource.class).hasSingleBean(SqlSessionFactory.class);
                     var factory = context.getBean(SqlSessionFactory.class);

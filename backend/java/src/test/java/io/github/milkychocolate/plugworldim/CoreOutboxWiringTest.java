@@ -36,6 +36,18 @@ class CoreOutboxWiringTest {
     int me(String token) throws Exception {
         return client.send(HttpRequest.newBuilder(URI.create(base+"/v1/users/me")).header("Authorization","Bearer "+token).GET().build(),HttpResponse.BodyHandlers.ofString()).statusCode();
     }
+    static void migrate(DataSource ds) throws Exception {
+        Path root=Path.of("").toAbsolutePath();
+        while(root!=null&&!Files.isRegularFile(root.resolve("contracts/database/migrations/0001_im.up.sql")))root=root.getParent();
+        assertThat(root).as("formal migration directory").isNotNull();
+        try(var connection=ds.getConnection()) {
+            connection.setAutoCommit(false);
+            for(String script:List.of("0001_im.up.sql","0002_group_operations.up.sql"))
+                org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(connection,new org.springframework.core.io.FileSystemResource(root.resolve("contracts/database/migrations").resolve(script)));
+            connection.commit();
+        }
+    }
+
     @Test void defaultCoreCommitsEventsAndRollsBackBothInsertFailures() throws Exception {
         try(var pg=EmbeddedPostgres.builder().setPort(0).start();var http=HttpClient.newHttpClient()) {
             client=http;
@@ -44,15 +56,7 @@ class CoreOutboxWiringTest {
                 assertThat(context.getBean(RevocationWriter.class)).isInstanceOf(TransactionalSessionOutbox.class);
                 base="http://127.0.0.1:"+((ServletWebServerApplicationContext)context).getWebServer().getPort();
                 var ds=context.getBean(DataSource.class);var db=new JdbcTemplate(ds);
-                Path root=Path.of("").toAbsolutePath();
-                while(root!=null&&!Files.isRegularFile(root.resolve("contracts/database/migrations/0001_im.up.sql")))root=root.getParent();
-                assertThat(root).as("formal migration directory").isNotNull();
-                try(var connection=ds.getConnection()) {
-                    connection.setAutoCommit(false);
-                    for(String script:List.of("0001_im.up.sql","0002_group_operations.up.sql"))
-                        org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(connection,new org.springframework.core.io.FileSystemResource(root.resolve("contracts/database/migrations").resolve(script)));
-                    connection.commit();
-                }
+                migrate(ds);
                 assertThat(post("/v1/auth/register",Map.of("username","alice","password","a-secure-test-password","displayName","Alice"),null).statusCode()).isEqualTo(201);
                 String first=login(),second=login();
                 assertThat(me(first)).isEqualTo(401);

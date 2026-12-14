@@ -2,9 +2,11 @@
 
 本模块使用 Java 21、Spring Boot 3.5.16、MyBatis Starter 3.0.5。一个可执行 JAR 提供 `gateway`、`core` 两种角色，采用标准 Maven 源码、测试和资源目录。
 
-当前实现包含角色装配、注册、登录、本人资料、用户名搜索、刷新凭据轮换和会话校验。Core 默认装配好友服务，Gateway 转发好友列表与加好友请求。Gateway 另提供鉴权 HTTP 转发、WebSocket 身份绑定、心跳及数据库轮询撤销检查。文本消息转发、NATS 实时推送及完整部署仍在后续任务中。
+当前实现包含角色装配、注册、登录、本人资料、用户名搜索、刷新凭据轮换和会话校验。Core 默认装配好友服务，Gateway 转发好友列表和加好友请求。Gateway 另提供鉴权 HTTP 转发、WebSocket 身份绑定、心跳、NATS 撤销通知及数据库轮询检查。文本消息转发及完整部署仍待联调。
 
-退出与替换登录在同一事务写入撤销事件。Core 入口显式导入 `OutboxConfiguration`，通过 `RevocationWriter` 使用生产 `TransactionalSessionOutbox`；Gateway 不加载写入器。任一事件写入失败都会回滚会话变更。部署前须执行正式数据库迁移。当前尚未启动 NATS 后台发布任务，事件保留为待发布记录；Gateway 仍通过数据库复核会话。
+退出与替换登录在同一事务写入撤销事件。Core 入口显式导入 `OutboxConfiguration`，通过 `RevocationWriter` 使用生产 `TransactionalSessionOutbox`。Gateway 不加载写入器。任一事件写入失败都会回滚会话变更。部署前须执行正式数据库迁移。
+
+默认双角色各自连接 `natsUrl`，首次连接失败会终止启动，运行中断线后自动重连。Core 提供 `RevocationPublisher`，由 PW-06 调度器注入并调用 `publishBatch()`。目前尚无自动调度，未触发发布时事件保留在数据库。发布失败或批次中途重连会回滚发布标记，后续可重试。flush 仅确认与 NATS 服务端的往返，无法保证订阅者已处理。每个 Gateway 独立订阅 `session.revoked`，按 sessionId 通知并关闭匹配连接，同时保留逐帧核验和每秒数据库复核。
 
 ## 构建与测试
 
@@ -16,7 +18,13 @@ mvn -B -f backend/java/pom.xml clean verify
 
 自动化测试会自动启动隔离的 PostgreSQL 16.16，验证生产 Mapper、UUID/时间/JSONB 映射、并发会话、刷新轮换、回滚和最小读取权限，并运行实际 HTTP/WebSocket 请求。测试库由测试创建及关闭，不连接开发者现有数据库。第一次运行需要下载当前平台的数据库二进制；Linux 运行用户不能为 root，Docker 构建阶段已采用普通用户。
 
-集成测试使用最小测试 Schema 和测试事件适配器，不能替代丙的完整迁移/部署验收或丁的生产 Outbox/NATS 验收。HTTP/WebSocket 测试走本机明文端口，最终 Caddy HTTPS/WSS 仍需部署联调。
+普通测试使用 `db-only` Spring profile 隔离本机 NATS。要同时执行真实 NATS 联测，指定 nats-server 2.10.29 可执行文件路径并显式包含 NatsRevocationIT。
+
+```powershell
+mvn -B -f backend/java/pom.xml "-Dnats.server=$((Get-Command nats-server).Source)" "-Dtest=*Test,NatsRevocationIT" clean verify
+```
+
+该专项启用默认装配和正式 DDL，在回环地址启动独立 NATS，暂停测试实例的数据库定时复核，手动触发发布并验证重复事件、断线重试、重新订阅和连接关闭。HTTP/WebSocket 测试走本机明文端口，最终 Caddy HTTPS/WSS 仍需部署联调。
 
 ## 运行
 
