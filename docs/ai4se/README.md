@@ -72,3 +72,9 @@ main 保护已通过真实 API 写入和回读验证，初始化 Bootstrap 的�
 - 甲要求完成当前可执行任务，授权在 [#19](https://github.com/MilkyChocolate/PlugWorldIM/issues/19#issuecomment-7688727990)、[#23](https://github.com/MilkyChocolate/PlugWorldIM/issues/23#issuecomment-7688725010)、[#24](https://github.com/MilkyChocolate/PlugWorldIM/issues/24#issuecomment-7688741673) 回复客户端意见并经 PR 更新 #9。Codex（GPT-6）先核对 `5c54d61` 和两个候选，在 #38 合入后同步到 `88d25bd`，保留原模块分工。
 - 采用 `friendshipId` 为私聊 ID 别名的提案。AI 用单条分页检查“等待两个通知同时出现”的风险，建议按事件种类独立恢复快照。甲侧明确成员版本按账号、种类、会话和受影响成员分别比较，保留丁对同步响应字段的确认权。
 - [11 项临时 SQLite 实验](../desktop-inventory.md)用于检验消费规则和失败回滚。甲复测 [#38](https://github.com/MilkyChocolate/PlugWorldIM/pull/38) 的默认装配与 [#42](https://github.com/MilkyChocolate/PlugWorldIM/pull/42) 的事务核心，分别记录结果。部署验证发现临时目录嵌套、固定镜像拉取和数据库诊断语言问题，处置和限制见[复测记录](../inventory.md)。以上证据均不替代真实桌面联调。
+
+## 2026-12-14 · PW-04 桌面与协议 SDK 首阶段
+
+- 负责人明确授权 [#44](https://github.com/MilkyChocolate/PlugWorldIM/issues/44) 的桌面与 SDK 改造，另行确认 Logo 与两枚图标可随安装包分发。甲采用本地系统字体，保留三件图像原字节，移除范围外入口。实现提交 `c54ad87`，基线 `86fed49`。
+- Codex（GPT-6）辅助核对契约、实现客户端并设计失败测试。采用独立的账号凭据、UUID 分库和同事务快照。未使用未经确认的成员投影，未把推送帧的标识直接当作发送请求标识。自查发现并修复旧会话清理影响新账号、重启后未决消息无法重试、快捷键注册失败中断启动等风险。
+- 首次编译发现传输错误类型过窄及未使用导入，修正后通过。界面检查发现最小窗口侧栏横向溢出 27 像素，调整品牌字号与间距后复测为 0。结果见[客户端核验](../desktop-inventory.md)。模拟网络和界面 IPC 的结果只计入对应层，安装版与服务端六场景留待联合验证。
