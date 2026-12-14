@@ -66,8 +66,12 @@ public final class AuthService {
 
     public void logout(String accessToken) {
         Tokens.Claims claims=tokens.parse(accessToken);
+        UUID userId=UUID.fromString(claims.userId());
         transaction.executeWithoutResult(status->{
-            var slot=sessions.lockSlot(UUID.fromString(claims.userId()),claims.clientType());
+            // Like login, serialize user events before locking and rechecking the session.
+            if(users.lockUser(userId)==null)
+                throw failure(401,"AUTH_SESSION_REVOKED","Session has been revoked.");
+            var slot=sessions.lockSlot(userId,claims.clientType());
             validate(claims,slot);
             requireOne(sessions.revoke(slot.userId(),slot.clientType()));
             revokeEvent(slot,"LOGOUT");
