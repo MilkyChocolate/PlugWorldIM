@@ -97,7 +97,7 @@ class PackagedRolesIT extends LocalNatsFixture {
         return port;
     }
 
-    private JsonNode post(HttpClient http, URI base, String path, Map<String,String> body,
+    private JsonNode post(HttpClient http, URI base, String path, Map<String,?> body,
                           String bearer, int status) throws Exception {
         var request = HttpRequest.newBuilder(base.resolve(path)).timeout(Duration.ofSeconds(10))
                 .header("Content-Type", "application/json")
@@ -106,6 +106,60 @@ class PackagedRolesIT extends LocalNatsFixture {
         var response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
         assertThat(response.statusCode()).as(path).isEqualTo(status);
         return json.readTree(response.body());
+    }
+
+    private void verifyGroups(HttpClient http, URI base, String access, String owner) throws Exception {
+        var friends = new ArrayList<String>();
+        for (String username : List.of("bob", "carol")) {
+            var registered = post(http, base, "/v1/auth/register", Map.of("username", username,
+                    "password", Tokens.random(), "displayName", username), null, 201);
+            String id = registered.required("user").required("userId").asText();
+            friends.add(id);
+            var request = HttpRequest.newBuilder(base.resolve("/v1/friends/" + id))
+                    .timeout(Duration.ofSeconds(10)).header("Authorization", "Bearer " + access)
+                    .PUT(HttpRequest.BodyPublishers.noBody()).build();
+            assertThat(http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(201);
+        }
+        var create = Map.of("requestId", UUID.randomUUID(), "memberUserIds", List.of(friends.getFirst()));
+        post(http, base, "/v1/groups", create, null, 401);
+        var created = post(http, base, "/v1/groups", create, access, 201);
+        assertThat(post(http, base, "/v1/groups", create, access, 201)).isEqualTo(created);
+        String group = created.required("conversationId").asText();
+        String path = "/v1/groups/" + group + "/members";
+        var add = Map.of("requestId", UUID.randomUUID(), "memberUserIds", List.of(friends.getLast()));
+        var added = post(http, base, path, add, access, 200);
+        assertThat(added.required("addedMemberUserIds").required(0).asText()).isEqualTo(friends.getLast());
+        assertThat(post(http, base, path, add, access, 200)).isEqualTo(added);
+        var conflict = post(http, base, path, Map.of("requestId", add.get("requestId"),
+                "memberUserIds", List.of(friends.getFirst())), access, 409);
+        assertThat(conflict.path("error").path("code").asText()).isEqualTo("GROUP_REQUEST_CONFLICT");
+
+        // Two private conversations and one group yield seven visible member rows.
+        String query = "/v1/conversations?requestId=" + UUID.randomUUID() + "&limit=2";
+        String cursor = "";
+        var members = new ArrayList<String>();
+        int rows = 0;
+        do {
+            var request = HttpRequest.newBuilder(base.resolve(query + cursor)).timeout(Duration.ofSeconds(10))
+                    .header("Authorization", "Bearer " + access).GET().build();
+            var response = http.send(request, HttpResponse.BodyHandlers.ofString());
+            assertThat(response.statusCode()).isEqualTo(200);
+            var page = json.readTree(response.body());
+            var items = page.required("items");
+            assertThat(items.size()).isBetween(1, 2);
+            rows += items.size();
+            assertThat(rows).isLessThanOrEqualTo(7);
+            for (var row : items) {
+                if (group.equals(row.required("conversationId").asText())) {
+                    members.add(row.at("/member/user/userId").asText());
+                }
+            }
+            if (!page.required("hasMore").asBoolean()) break;
+            cursor = "&afterConversationId=" + page.at("/next/afterConversationId").asText()
+                    + "&afterMemberUserId=" + page.at("/next/afterMemberUserId").asText();
+        } while (true);
+        assertThat(rows).isEqualTo(7);
+        assertThat(members).containsExactlyInAnyOrder(owner, friends.getFirst(), friends.getLast());
     }
 
     @Test void oneJarRunsBothRolesWithFormalGrants() throws Exception {
@@ -143,6 +197,7 @@ class PackagedRolesIT extends LocalNatsFixture {
             var login = post(http, base, "/v1/auth/login", Map.of("username", "alice", "password", password,
                     "clientType", "DESKTOP", "deviceId", "pc", "clientVersion", "test", "protocolVersion", "1"), null, 200);
             String access = login.path("tokens").path("accessToken").asText();
+            verifyGroups(http, base, access, login.at("/session/userId").asText());
             var listener = new AuthPostgresTest.Listener();
             var socket = http.newWebSocketBuilder().buildAsync(URI.create("ws://" + HOST + ":" + gateway + "/v1/ws"),
                     listener).get(10, TimeUnit.SECONDS);
