@@ -42,6 +42,12 @@ services:
     restart: 'no'
   core:
     stop_grace_period: ${PWIM_CORE_STOP_GRACE_PERIOD:-75s}
+    healthcheck:
+      test: [CMD, java, -cp, /app/health-probe, HealthProbe]
+      interval: 5s
+      timeout: 12s
+      retries: 3
+      start_period: 30s
     build:
       context: ../backend/java
       dockerfile: Dockerfile
@@ -66,6 +72,12 @@ services:
         condition: service_completed_successfully
   gateway:
     stop_grace_period: ${PWIM_GATEWAY_STOP_GRACE_PERIOD:-75s}
+    healthcheck:
+      test: [CMD, java, -cp, /app/health-probe, HealthProbe]
+      interval: 5s
+      timeout: 12s
+      retries: 3
+      start_period: 30s
     build:
       context: ../backend/java
       dockerfile: Dockerfile

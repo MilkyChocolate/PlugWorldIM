@@ -236,6 +236,22 @@ class DeploymentIntegration(unittest.TestCase):
         return json.loads(cls.compose(['exec', '-T', 'nats', 'wget', '-qO-',
                                       'http://127.0.0.1:8222/varz']).stdout)
 
+    @classmethod
+    def role_health(cls, role):
+        cid = cls.compose(['ps', '-q', role]).stdout.strip()
+        if not cid:
+            return 'missing'
+        return cls.command(['inspect', '--format',
+                            '{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}', cid]).stdout.strip()
+
+    @classmethod
+    def probe(cls, role, port=None):
+        arguments = ['exec', '-T']
+        if port is not None:
+            arguments += ['-e', 'PWIM_LISTEN_PORT=' + str(port)]
+        return cls.compose(arguments + [role, 'java', '-cp', '/app/health-probe', 'HealthProbe'],
+                           check=False, timeout=20)
+
     def test_01_image_schema_and_permissions(self):
         config = json.loads(self.compose(['config', '--format', 'json']).stdout)
         self.assertEqual({'postgres', 'nats', 'migrate', 'core', 'gateway', 'caddy'}, set(config['services']))
@@ -310,7 +326,43 @@ class DeploymentIntegration(unittest.TestCase):
         self.request('GET', '/v1/users/me', token=self.login()['tokens']['accessToken'])
         print('Evidence: Core exit=%s; retained volumes preserve ledger/business rows and trusted TLS' % state['ExitCode'])
 
-    def test_06_migration_failure_blocks_roles(self):
+    def test_06_real_probe_database_failure_and_recovery(self):
+        for role in ('core', 'gateway'):
+            self.wait(lambda: self.role_health(role) == 'healthy', role + ' initial Docker health')
+            self.assertEqual(0, self.probe(role).returncode)
+            for invalid in ('0', '65536', 'not-a-port', '1'):
+                self.assertNotEqual(0, self.probe(role, invalid).returncode,
+                                    role + ' accepted an invalid/unavailable probe port')
+        try:
+            self.compose(['stop', 'postgres'])
+            for role in ('core', 'gateway'):
+                self.assertNotEqual(0, self.probe(role).returncode, role + ' ignored unavailable database')
+            for role in ('core', 'gateway'):
+                self.wait(lambda: self.role_health(role) == 'unhealthy', role + ' Docker unhealthy', seconds=120)
+        finally:
+            self.compose(['start', 'postgres'])
+            for role in ('core', 'gateway'):
+                self.wait(lambda: self.role_health(role) == 'healthy', role + ' recovered Docker health', seconds=120)
+        self.request('GET', '/v1/users/me', token=self.login()['tokens']['accessToken'])
+        print('Evidence: two real probes/Docker health reject DB outage, then recover with authenticated HTTPS')
+
+    def test_07_real_gateway_port_override(self):
+        override = self.local / 'gateway-port.json'
+        override.write_text(json.dumps({'services': {'gateway': {
+            'environment': {'PWIM_LISTEN_PORT': '8081'}}}}), encoding='utf-8')
+        try:
+            self.compose(['-f', str(override), 'up', '-d', '--no-build', '--no-deps', '--force-recreate', 'gateway'])
+            self.wait(lambda: self.role_health('gateway') == 'healthy', 'Gateway real port 8081 health')
+            self.assertEqual(0, self.probe('gateway').returncode)
+            self.assertNotEqual(0, self.probe('gateway', 8080).returncode)
+        finally:
+            self.compose(['up', '-d', '--no-build', '--no-deps', '--force-recreate', 'gateway'])
+            self.wait(lambda: self.role_health('gateway') == 'healthy', 'Gateway restored port 8080 health')
+            self.wait(self.ready, 'Caddy route after Gateway recreation')
+        self.request('GET', '/v1/users/me', token=self.login()['tokens']['accessToken'])
+        print('Evidence: production Gateway runs/probes on 8081; restored 8080 and authenticated HTTPS work')
+
+    def test_08_migration_failure_blocks_roles(self):
         self.compose(['stop', 'core', 'gateway'])
         self.compose(['rm', '-f', 'core', 'gateway', 'migrate'])
         failure = self.local / 'migration-failure.json'
@@ -328,4 +380,4 @@ class DeploymentIntegration(unittest.TestCase):
 
 if __name__ == '__main__':
     result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(DeploymentIntegration))
-    sys.exit(0 if result.wasSuccessful() and result.testsRun == 6 and not result.skipped else 1)
+    sys.exit(0 if result.wasSuccessful() and result.testsRun == 8 and not result.skipped else 1)

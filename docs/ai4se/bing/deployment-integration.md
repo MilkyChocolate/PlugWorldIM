@@ -35,10 +35,22 @@ AI 建议复用已有 `backend/java/verify-deployment.py`，新增隔离 Compose
 
 Core/Gateway 同一生产镜像为 `sha256:6d87efe357623efb5cd9df52cf7f09e5a457de724544b252576d6e9892b4a8b3`。该真实 Dockerfile 构建的 62 项镜像内测试通过，后续独立运行复用构建缓存，不重复累计次数；完整 Java 回归未在本阶段重跑。测试 CA SHA-256 为 `e251683b05abb3810a6467cab02617b9057a7011ae1b4bf222eb77d3db16bfb3`，仅关联已清理的本次隔离项目，不作为后续部署的信任根。
 
+## 探针阶段：负责人授权接手镜像工具
+
+前阶段六项服务端集成通过后，负责人明确授权丙接手镜像内健康探针，并要求完成后在乙的合适 Issue 交接；最终由用户等待 CI 后自行合并，主代理和执行代理均不合并。本轮继续同一 #22 / PR #60，不接管 Java 装配或业务代码。
+
+AI 建议采用独立 Java 标准库工具，放在 `health-probe/`，不加入应用 Maven 源目录。Dockerfile 在原有 Maven 层后复制、以 `javac --release 21` 编译，再将 class 打包进运行镜像，保留原应用测试/构建缓存。主代理复核后要求显式 `Proxy.NO_PROXY`，避免未来 JVM 代理配置将 loopback 请求转发；只接受合法端口，1 秒连接/7 秒读取期限，不跟重定向，仅 HTTP 200 返回成功，不输出正文或异常详情。
+
+Compose 为两角色增加真实探针命令、5 秒间隔、12 秒进程上限、连续 3 次失败和 30 秒启动宽限。验证范围是角色 HTTP 进程与数据库连接，不扩大为 NATS、业务或消息/同步健康。保留原六场景，新增真实 PostgreSQL 停止时两角色 probe 非零和 Docker unhealthy、恢复后 healthy 与真实认证 HTTPS；再用真实 Gateway 改到 8081 验证端口继承，finally 恢复 8080 并等待 Caddy 路由恢复。套件预期从 6 项增为 8 项；本阶段新候选实际 8 项结果尚为 NOT_RUN，由主代理冻结后从干净快照独立运行。旧六项通过和旧镜像 62 项不能冒充新候选结果。
+
+负责人按总文档复核职责边界后纠正：#22 负责独立服务端部署、验收和向甲交付真实 CA 指纹/信任步骤；甲的 Rust、WebView2 和安装版实际执行归桌面与最终联调，不作为 #22 结单门槛。消息/同步联合验证继续在对应任务跟踪。保留这些客户端场景 NOT_RUN，不将其误标为 #22 BLOCKED。
+
 ## 交付与边界
+
+探针协议复核：主代理使用本机真实 HTTP 服务器和 `javac --release 21` 编译的独立探针检查 HTTP 200、503、跳转到成功页面的 302、延迟响应。最初强制 JVM 使用不可用代理时，正常接口被误判为失败；显式 `Proxy.NO_PROXY` 后四项全部通过、退出 0，每项确认服务端确实收到一次请求。延迟响应在 7.11 秒读取超时后返回非零；302 没有被跟随。该四项仅为工具 HTTP 协议验证，不替代八项生产容器验收，不与旧六项或镜像内测试累计。
 
 本轮分支 `feat/pw-02-data-deploy-integration`，[Draft PR #60](https://github.com/MilkyChocolate/PlugWorldIM/pull/60) 关联 #22/#17。主代理首笔提交后 fetch/rebase 到甲 PR #59 合入的 main `84f2b84`，无冲突。初始公开候选 `12cf356`，诊断修复 `1669a6d`，TCP 就绪修复与独立验收候选 `5175443`；随后仅补本页与索引的实际结果。测试结束后 fetch 确认 main 未前进。基础检查 241 路径通过，首轮公开记录候选的 Bootstrap CI 成功；后续提交 CI 在 PR 单独核对。当前未合并，不关闭全部 #22。
 
-Java 镜像内可执行健康探针和两角色 Compose healthcheck 尚未交付，BLOCKED；Windows 安装版 Rust/WebView2 信任验收 NOT_RUN；消息/同步与 ACK 场景不属于本轮六项验收结果。文档只提供当前部署公开根证书指纹核对和重建后复核步骤，不安装系统信任，不上传证书或私钥。GPT 辅助自查不是其他成员独立批准，最终取舍与合并责任仍由负责人承担。
+本阶段已实现镜像内可执行探针与两角色 Compose healthcheck 候选，最终八项容器验收尚待主代理实测。Windows 安装版 Rust/WebView2 信任验收 NOT_RUN，归桌面/最终联调，已交接操作材料后不作为 #22 关闭前置；消息/同步与 ACK 场景继续在对应任务追踪。文档只提供当前部署公开根证书指纹核对和重建后复核步骤，不安装系统信任，不上传证书或私钥。GPT 辅助自查不是其他成员独立批准，最终取舍与合并责任仍由负责人承担；本 PR 最终由用户等待 CI 后自行合并。
 
 回退使用后续 PR 撤销代码和 Compose 配置；本阶段没有新增 DDL，不回退或删除业务数据库。English presentation point: Verify revocations with database commit markers and NATS traffic, and prevent migration startup races by probing PostgreSQL TCP readiness.
