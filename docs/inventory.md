@@ -1,15 +1,15 @@
 # PW-01 盘点汇总
 
-**2026-12-14 · [#9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) · BLOCKED**。main `88d25bd` 已包含 Java 鉴权、会话撤销组件、正式迁移、数据库权限和部署配置。甲已验证隔离基础设施，在主线确认默认 Core 装配，并在 #42 候选复核好友事务。完整产品与桌面尚未验收。
+**2026-12-14 · [#9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) · BLOCKED**。main `935461f` 已包含 Java 鉴权、会话撤销组件、正式迁移、数据库权限和部署配置。甲已验证隔离基础设施，在主线确认默认 Core 装配，复核了 #42 的好友事务，另完成 [#44](https://github.com/MilkyChocolate/PlugWorldIM/issues/44) 客户端首阶段本地验证。完整产品尚未验收。
 
 ## 已收到的证据
 
 | 负责人及目标 | 已核对的交付 | 未完成的工作与验证边界 |
 | --- | --- | --- |
-| 甲 · `clients/desktop`、`clients/shared/protocol-sdk` | [桌面与 SDK 清单及对接答复](desktop-inventory.md)覆盖依赖、资源、鉴权、回执和分页。已核对丁的 [SDK 问题清单](ding-sdk-review.md)，并答复[好友回执](https://github.com/MilkyChocolate/PlugWorldIM/issues/23#issuecomment-7688725010)、[成员标识](https://github.com/MilkyChocolate/PlugWorldIM/issues/19#issuecomment-7688727990)和[失败恢复](https://github.com/MilkyChocolate/PlugWorldIM/issues/24#issuecomment-7688741673) | 候选材料仅静态核对。代码与素材分发依据未齐，尚无本项目客户端工程。独立构建、账号隔离、离线重开及安装 NOT_RUN |
+| 甲 · `clients/desktop`、`clients/shared/protocol-sdk` | [桌面与 SDK 清单及对接答复](desktop-inventory.md)覆盖依赖、资源、鉴权、回执和分页。已核对丁的 [SDK 问题清单](ding-sdk-review.md)，并答复[好友回执](https://github.com/MilkyChocolate/PlugWorldIM/issues/23#issuecomment-7688725010)、[成员标识](https://github.com/MilkyChocolate/PlugWorldIM/issues/19#issuecomment-7688727990)和[失败恢复](https://github.com/MilkyChocolate/PlugWorldIM/issues/24#issuecomment-7688741673) | 已完成客户端独立构建、账号分库与本地打包。离线整机重开、安装及服务联调 NOT_RUN |
 | 乙 · [#2](https://github.com/MilkyChocolate/PlugWorldIM/issues/2) Java、Gateway 与鉴权 | [#33](https://github.com/MilkyChocolate/PlugWorldIM/pull/33) 和 [#38](https://github.com/MilkyChocolate/PlugWorldIM/pull/38) 已合入。甲在 `88d25bd` 复跑 66 项，并用临时客户端验证默认 Core 接线，12 项会话断言通过 | 生产调度、容器及 Caddy 业务转发仍待联调 |
-| 丙 · [#16](https://github.com/MilkyChocolate/PlugWorldIM/issues/16#issuecomment-7675490485) 已完成丙侧盘点 | [#34](https://github.com/MilkyChocolate/PlugWorldIM/pull/34)、[#36](https://github.com/MilkyChocolate/PlugWorldIM/pull/36)、[#40](https://github.com/MilkyChocolate/PlugWorldIM/pull/40) 已合入。迁移、权限与基础设施复测见下表。好友事务核心在 [#42](https://github.com/MilkyChocolate/PlugWorldIM/pull/42) 候选 | [#22](https://github.com/MilkyChocolate/PlugWorldIM/issues/22) 仍缺 Java 容器健康检查与真实服务联调。好友 HTTP、群操作和成员事件消费未验 |
-| 丁 · [#11](https://github.com/MilkyChocolate/PlugWorldIM/issues/11) 消息、Outbox 与同步 | [#37](https://github.com/MilkyChocolate/PlugWorldIM/pull/37) 合入[会话撤销事务写入与单批发布](outbox-contract.md)。丁另报告 6 项独立 PostgreSQL/NATS 测试。甲已复测主线 Maven 和独立组件 | 甲未复跑独立 NATS 测试。生产连接、周期调度和 Gateway 消费未接通。消息持久化、提交后 ACK、分页查询及[集成用例](ding-integration-cases.md)仍待验证 |
+| 丙 · [#16](https://github.com/MilkyChocolate/PlugWorldIM/issues/16#issuecomment-7675490485) 已完成丙侧盘点 | [#34](https://github.com/MilkyChocolate/PlugWorldIM/pull/34)、[#36](https://github.com/MilkyChocolate/PlugWorldIM/pull/36)、[#40](https://github.com/MilkyChocolate/PlugWorldIM/pull/40) 已合入。迁移、权限与基础设施复测见下表。好友事务及 HTTP 契约已随 [#42](https://github.com/MilkyChocolate/PlugWorldIM/pull/42) 合入 | [#22](https://github.com/MilkyChocolate/PlugWorldIM/issues/22) 仍缺 Java 容器健康检查与真实服务联调。默认好友路由已接入，群操作和成员事件消费未验 |
+| 丁 · [#11](https://github.com/MilkyChocolate/PlugWorldIM/issues/11) 消息、Outbox 与同步 | [#37](https://github.com/MilkyChocolate/PlugWorldIM/pull/37) 合入[会话撤销事务写入与单批发布](outbox-contract.md)。丁另报告 6 项独立 PostgreSQL/NATS 测试。甲已复测主线 Maven 和独立组件 | 甲未复跑独立 NATS 测试。[#46](https://github.com/MilkyChocolate/PlugWorldIM/pull/46) 已接入撤销调度和 Gateway 消费，甲未复跑 NATS 端到端测试。消息持久化、提交后 ACK、分页查询及[集成用例](ding-integration-cases.md)仍待验证 |
 
 ### 2026-12-14 · 甲的复测
 
@@ -43,7 +43,7 @@ Windows x64。测试仅使用本项目代码、临时数据和独立实例。下
 按 [#16](https://github.com/MilkyChocolate/PlugWorldIM/issues/16) 的 G0 条件，分项启动看该项所需材料、使用许可和接口确认。全工程的干净构建是 #9 的最终验收项。以下判断不扩大已获授权的范围。
 
 - **可继续**核对公开接口、运行独立检查和补齐缺项。各分支的现有工作按原任务跟踪。
-- **客户端导入仍受阻**。客户端候选材料目前仅获准只读核对。桌面和 SDK 代码、图片及安装包分发的许可和必要声明未逐项确认。丁在 #11 报告的授权不能推及其他组件。
+- **客户端首阶段已获授权**。负责人确认桌面、SDK 代码及 3 个图像文件的使用和公开分发范围。没有随附字体文件。第三方依赖的分发核对及服务联调仍未完成，见[实际接入](desktop-inventory.md)。
 - **部署集成仍受阻**。正式角色和独立基础设施已有实测，Java 容器健康检查、NATS 生产发布与 Gateway 消费、HTTPS/WSS 真实请求仍待 [#22](https://github.com/MilkyChocolate/PlugWorldIM/issues/22) 验证。
 - **好友和群的剩余输入**。丙在业务事务内写事件，丁负责同步消费。甲接受首次 DIRECT 的两种通知分别刷新快照，并建议 `membership.changed` 增加受影响成员标识。见[甲侧答复](desktop-inventory.md)。同步响应字段仍待丁确认，锁序和稳定分页仍待乙丙丁实测。
 
@@ -51,7 +51,7 @@ Windows x64。测试仅使用本项目代码、临时数据和独立实例。下
 
 逐文件白名单核验，不拷 Git 历史、嵌套仓库、符号链接指向的外部内容、自动化记录、秘密、个人数据库和缓存。记录每项许可证、必要声明、可公开结论及不确定性；未核验不得导入。盘点先列所需改动，再分派，不能代替组员开发。
 
-独立标识覆盖 Java 包/Maven 坐标、产品与应用 ID、凭据命名空间、数据库目录、Compose/镜像名、资源及锁文件引用。主线 Java 组件已使用根包 `io.github.milkychocolate.plugworldim`。桌面标识 `io.github.milkychocolate.plugworldim.desktop` 仍为建议值。
+独立标识覆盖 Java 包/Maven 坐标、产品与应用 ID、凭据命名空间、数据库目录、Compose/镜像名、资源及锁文件引用。主线 Java 组件已使用根包 `io.github.milkychocolate.plugworldim`。桌面标识 `io.github.milkychocolate.plugworldim.desktop` 已用于本地应用和 Windows 凭据命名空间。
 
 每人提交本项目目标文件、可用/缺失、许可结论、独立构建依赖、真实验证命令/退出码及修复建议。四人确认之后从不含来源文件的干净检出验证构建、测试、部署；通过前不关闭 PW-01、不创建 course-base。
 

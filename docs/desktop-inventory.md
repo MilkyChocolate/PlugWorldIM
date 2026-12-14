@@ -2,9 +2,44 @@
 
 2026-12-12 初检，2026-12-14 更新 · 甲（nilesthump） · [总任务 #9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) · 丁已[核对 SDK 盘点](ding-sdk-review.md)。
 
-**只读盘点完成，导入与独立构建 BLOCKED。** 本项目基线 `0ddf8d4` 的 18 个索引文件中没有客户端、产品清单或锁文件。下列内容是对候选材料的静态核对。桌面和 SDK 的编译、测试及安装为 NOT_RUN，客户端测试数为 0。主线 Java 组件的复测见[全组汇总](inventory.md)。
+## PW-04 首阶段 · 2026-12-14
 
-## 哪些材料需要保留或改造
+甲在 [#44](https://github.com/MilkyChocolate/PlugWorldIM/issues/44) 接入 [Windows 桌面](../clients/desktop/package.json)和[协议 SDK](../clients/shared/protocol-sdk/package.json)，实现提交 `4d12f8a`。负责人已确认这两部分代码的改造、公开提交和分发权限。下方原始盘点中的只读限制及工具缺项记录当时情况。
+
+### 资源和依赖
+
+| 项目 | 实际接入与验证 |
+| --- | --- |
+| 界面 Logo | [logo.png](../clients/desktop/src/ui/logo.png) 为 1254 × 1254。构建前后 SHA-256 相同。登录、导航、窗口栏和页面图标使用本地文件 |
+| Windows 图标 | [icon.ico](../clients/desktop/src-tauri/icons/icon.ico) 共 7 帧，[icon.png](../clients/desktop/src-tauri/icons/icon.png) 为 256 × 256。两者进入 Tauri 配置，NSIS 显式使用 ICO。实测 EXE 和安装程序的 32 × 32 图标均与 ICO 对应帧逐像素一致 |
+| 字体 | 未发现可导入的字体文件。[样式](../clients/desktop/src/ui/style.css)使用 Segoe UI、system-ui、Microsoft YaHei UI、Yu Gothic UI 和无衬线回退。浏览器实测中文使用 Microsoft YaHei UI，英文使用 Segoe UI 系列。无外部字体请求，包内不复制系统字体 |
+| 授权与声明 | 负责人另行确认这三个图像文件可使用、改造、公开提交和随安装包分发，无额外署名要求。三件均按原字节引入。前端依赖的许可随构建写入 `dist/THIRD-PARTY.txt`。Rust 及安装工具的逐项分发审查仍待完成，安装包仅作本机验证 |
+
+锁文件中桌面 npm 有 50 个非根条目，SDK 有 1 个，均有完整性值。Cargo 有 520 个带校验值的注册表条目，含其他平台的依赖。Node.js 22.24.0、npm 10.9.9、Rust MSVC 1.100.1、Windows SDK 10.0.26100.0 均在 x64 环境验证。Node 的 SQLite 警告限于测试，桌面实际数据库通过 SQLx 读写。
+
+### 复现和验证边界
+
+在 Windows x64 开发者 PowerShell 7 中从项目根目录运行 `./scripts/verify-client.ps1 -Package`。脚本分别执行 npm ci 和 npm test，按锁定版本测试 Rust，再将桌面生成的七组 SQL 事务交给 Rust 单独运行，最后构建 NSIS。首次运行需要访问公开依赖仓库及安装工具。省略 `-Package` 可仅验证编译和测试。各轮命令和最终提交见 #44 关联 PR。
+
+| 检查 | 本地结果 |
+| --- | --- |
+| SDK | 26 项通过。覆盖好友 OpenAPI、错配及重放、WSS、分页、64 位整数、SQLite 事务、重复事件、隔离及重启恢复 |
+| 桌面 | 17 项通过。含 3 项资源和文案、7 项认证与好友、7 项消息与同步。模拟 IPC 或网络边界，使用真实编解码和内存 SQLite |
+| 原生 | 常规 5 项和单独执行的 `sdk_transactions` 通过。使用独立凭据测试槽位和临时数据库。验证凭据轮换与删除、配置、请求目标限制、账号分库、回滚、v3 建库和快照提交 |
+| 界面抽查 | 临时无头 Edge 使用本地构建和模拟 IPC。中英文、960 × 700 与 1280 × 840、快捷键可用与不可用组合下，登录与注册 16 项、独立设置组件 8 项通过。未提交真实表单 |
+| 打包 | 本地生成 x64 EXE 与 NSIS 安装包。安装、卸载、实际托盘、通知、快捷键冲突、完整离线重开和[六场景](acceptance.md)为 NOT_RUN |
+
+另在隔离副本用临时 JUnit 测试调用桌面 Auth、FriendHttp 和 nativeFetch。测试只在 IPC 边界替换为内存凭据和回环 HTTP 转发。JDK 25.0.2、Maven 3.9.15、默认 Core 和 Gateway、正式两版 DDL 与隔离 PostgreSQL 下，12 项断言通过。覆盖注册两人、登录、资料、搜索、好友列表、首次 PUT 201、相同目标 PUT 200、刷新和退出 204。另查到 1 条好友关系和 4 条同步事件。首次沙箱编译遇到访问拒绝，正常权限下离线复测通过。该临时用例不计入 49 项，未经过 Caddy、TLS 或 WSS。
+
+干净检出首轮打包时，Tauri 将 Cargo.toml 写为 LF，启用自动换行转换的 Windows 检出显示文件已修改，内容差异为空。仅在原生目录固定该文件使用 LF。打包时 CLI 提示静态运行库配置将弃用，当前构建成功。
+
+本阶段服务固定为 `https://localhost:8443` 和 `wss://localhost:8443/v1/ws`。用户身份来自绑定会话。Windows 凭据槽位按服务、账号和会话区分，SQLite 按账号 UUID 分库。未确认发送保留原文和请求 ID。好友与会话通知各自读取完整快照，校验失败不提交本页游标。成员事件仍缺对象键，拒绝该页并保留进度。群快照适配待联调，未开放群写入界面。
+
+[好友 HTTP 契约](../contracts/http/friends.openapi.json)已随 [#42](https://github.com/MilkyChocolate/PlugWorldIM/pull/42) 合入。[#45](https://github.com/MilkyChocolate/PlugWorldIM/pull/45) 已接入默认 Core 和 Gateway。消息事务及同步查询的完整联调仍受 #12、#14 和群接口进度约束。未改变后端或部署。
+
+### 初次盘点记录
+
+以下为 PW-01 的历史检查，代码和资源授权、桌面依赖及构建情况以上方 PW-04 实测为准。
 
 | 本项目目标 | 核对结果 | 甲的后续处理与验证 |
 | --- | --- | --- |
@@ -40,7 +75,7 @@
 
 ## 甲的接口确认 · 2026-12-13
 
-甲按下列约定规划桌面和 SDK。确认范围限客户端的输入、判定与失败处理，实际接线、SQLite 事务和[六场景验收](acceptance.md)均为 NOT_RUN。
+甲按下列约定规划桌面和 SDK。确认范围限客户端的输入、判定与失败处理，当时实际接线、SQLite 事务和[六场景验收](acceptance.md)均为 NOT_RUN。
 
 ### 乙 · 桌面鉴权和旧会话
 
@@ -91,7 +126,7 @@
 
 ### 好友与私聊 · 甲对 #23 的答复
 
-甲已在 [#23](https://github.com/MilkyChocolate/PlugWorldIM/issues/23#issuecomment-7688725010) 确认客户端所需字段。以下是对[丙的提案](https://github.com/MilkyChocolate/PlugWorldIM/issues/23#issuecomment-7677343574)的接入意见。候选 [#42](https://github.com/MilkyChocolate/PlugWorldIM/pull/42) 交付好友事务核心，HTTP 路由与桌面联调仍为 NOT_RUN。
+甲已在 [#23](https://github.com/MilkyChocolate/PlugWorldIM/issues/23#issuecomment-7688725010) 确认客户端所需字段。以下是对[丙的提案](https://github.com/MilkyChocolate/PlugWorldIM/issues/23#issuecomment-7677343574)的接入意见。[#42](https://github.com/MilkyChocolate/PlugWorldIM/pull/42) 已合入好友事务核心与 HTTP 适配，[#45](https://github.com/MilkyChocolate/PlugWorldIM/pull/45) 已接入默认路由，安装版联调仍为 NOT_RUN。
 
 | 请求或状态 | 甲侧处理 |
 | --- | --- |

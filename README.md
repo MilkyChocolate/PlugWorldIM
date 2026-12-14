@@ -2,7 +2,7 @@
 
 [项目仓库](https://github.com/MilkyChocolate/PlugWorldIM) · CST3492 四人课程项目
 
-Windows 即时通信桌面应用，目标包括账号、好友、私聊、群聊、按账号隔离的离线历史与断线恢复。主线已包含 Java 双角色服务基础、鉴权与 WebSocket 身份绑定，以及消息校验、同步游标和撤销事件组件。完整消息链路、桌面和安装包仍待集成。
+Windows 即时通信桌面应用，目标包括账号、好友、私聊、群聊、按账号隔离的离线历史与断线恢复。主线已包含 Java 双角色服务基础、鉴权与 WebSocket 身份绑定，以及消息校验、同步游标和撤销事件组件。桌面和 SDK 已可独立构建，完整消息链路及安装版联调待验。
 
 ## 开始工作
 
@@ -20,6 +20,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-bootstrap.ps1
 脚本检查协作文件、唯一任务/验收编号、相对链接及 Git 索引中的禁止路径。退出码 0 表示初始化结构检查通过，不代表产品功能通过。隔离副本负例与干净检出结果见 [验证记录](docs/bootstrap-validation.md)。
 
 CI 使用 PowerShell 7 运行初始化检查。main 的 [Bootstrap 作业](https://github.com/MilkyChocolate/PlugWorldIM/actions/runs/49221685335)已在 `88d25bd` 通过。后续变更仍需在最终候选提交重新检查。
+
+### Windows 桌面与 SDK
+
+使用 Windows x64、WebView2、PowerShell 7、Node.js 22.13+、Rust MSVC、Visual Studio C++ 工具及 Windows SDK。在 x64 开发者 PowerShell 从项目根目录运行以下命令。
+
+```powershell
+./scripts/verify-client.ps1 -Package
+```
+
+脚本按锁文件安装前端依赖，运行 SDK、桌面和 Rust 测试，生成本机 NSIS 安装包。省略 `-Package` 可跳过打包。默认输出目录为 `clients/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`，设置 `CARGO_TARGET_DIR` 时使用该目录作为目标根。当前固定服务入口为 `https://localhost:8443`。见[验证与待联调项](docs/desktop-inventory.md)。
 
 ### Java 鉴权与会话
 
@@ -52,7 +62,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/verify-deploy-config.ps1
 
 ## 产品环境与验证范围
 
-Java 模块已在隔离环境验证 Spring Boot 3.5、MyBatis Starter 3.0.5 和 PostgreSQL 16，详见[复测记录](docs/inventory.md)。桌面目标环境为 Windows 10/11 x64、WebView2、MSVC/Windows SDK、Node.js 22 和 Rust MSVC。桌面构建与 Docker Desktop / Compose v2 下包含 NATS、Caddy 的完整部署仍待验证。
+Java 模块已在隔离环境验证 Spring Boot 3.5、MyBatis Starter 3.0.5 和 PostgreSQL 16，详见[复测记录](docs/inventory.md)。桌面目标环境为 Windows 10/11 x64、WebView2、MSVC/Windows SDK、Node.js 22 和 Rust MSVC。桌面本机打包已通过。Docker Desktop / Compose v2 下包含 NATS、Caddy 的完整部署仍待验证。
 
 完整构建命令待各模块负责人验证。本地迁移来源文件不属于产品依赖，不得被构建、测试、部署或 CI 读取。
 
@@ -60,4 +70,4 @@ Java 模块已在隔离环境验证 Spring Boot 3.5、MyBatis Starter 3.0.5 和 
 
 [PR #28](https://github.com/MilkyChocolate/PlugWorldIM/pull/28) 已合入协作流程。按[工作约定](AGENTS.md)在个人分支完成作者自查、同步和 CI，再经 PR 集成。
 
-[PW-01 总任务 #9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) 已汇总[四人首轮证据](docs/inventory.md)及[客户端接口答复](docs/desktop-inventory.md)。使用与分发条件、部署权限 和跨模块联调仍有缺项，六项产品验收均未运行。
+[PW-01 总任务 #9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) 已汇总[四人首轮证据](docs/inventory.md)及[客户端接口答复](docs/desktop-inventory.md)。使用与分发条件、部署权限和跨模块联调仍有缺项，六项产品验收均未运行。
