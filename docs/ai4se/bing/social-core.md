@@ -1,4 +1,26 @@
-# 丙：好友事务核心的 AI4SE 记录
+# 丙：好友事务核心与 HTTP 的 AI4SE 记录
+
+## 2026-12-14：同步主分支与接口确认
+
+负责人要求先检查成员评论及最新 main，解除已经到位的前置，再解决冲突或 rebase 后继续。主代理核对乙 PR #38、甲 PR #43 及各关联 Issue：默认 Core 的真实 Outbox writer 已合入；甲已在 [#23 的回复](https://github.com/MilkyChocolate/PlugWorldIM/issues/23#issuecomment-7688725010)确认好友 HTTP 字段及首次 DIRECT 的双事件策略，成员事件 userId 的最终同步投影仍待丁确认。
+
+主代理保留原分支快照，将个人分支无冲突 rebase 到 main `653408862eb3fa329467a0bfeafb7584c0fdefc7`。range-diff 显示原三笔提交内容保持一致；新核心提交为 `8bbada8`，同步候选为 `fefbf96de5f91e047d25e971f49847c1f43697ca`。该候选实际执行 `mvn -B -ntp -f backend/java/pom.xml clean verify`：90 项通过（含 Social 的 24 项），失败、错误、跳过均 0，退出 0，构建成功。新增的一项来自 main 的 Core Outbox 装配验证，不将历史 89 项与本轮相加。隔离 PostgreSQL 集群已关闭。
+
+据此更新 #19、#22–#26、父任务 #17/#18 的正文和原始验收清单：解除 #38 导入及甲好友字段确认的旧阻塞；#22 仍缺容器探针与生产 NATS 链路，#24/#25 仍缺各自实际前置及丁最终成员投影。GPT 的技术判断是现在可以继续本模块 HTTP，不必等待整个部署任务关闭；负责人本轮要求是同步并继续工作，没有虚构其逐项批准设计。
+
+后续执行代理 `/root/issue23_http` 在 #23 认领四份新增文件及验证脚本，主代理继续管理 Git 与验收。派发要求摘要：按甲已确认的模型实现好友 GET/PUT；两个 ID 同值，写回执包含规范用户对与两名成员；以真实 MyBatis、AuthService、正式迁移和受限 Core LOGIN 启动独立 HTTP 测试。公共 Core/Gateway 入口仍由乙维护，不以显式测试装配声称生产接线完成。HTTP 实际结果在完成复验后补录。
+
+## HTTP 实现与代理自测
+
+执行代理新增 SocialHttp、独立 PostgreSQL 夹具、HTTP 测试与 friends.openapi.json，并将 verify-social.ps1 改为逐一检查两个本轮报告。GET 返回公开资料与同值的 friendshipId/directConversationId；PUT 只接受 Bearer 与完整目标 UUID，拒绝 body/query，新建关系返回 201，重放返回 200。现有 Social、Mapper/XML、DDL、角色与公共入口均未修改。
+
+主代理提前读审控制器、契约、夹具和测试，接受独立的显式 Web 测试装配；要求初始化断言失败也关闭集群、HTTP 请求设置超时，并检查实际响应与本地契约形状。代理已补 Exception/Error 清理、20 秒请求超时及 HTTP client/context 关闭断言。这些为 AI 审查判断，不记录成负责人的逐项批准。
+
+首次普通沙箱 Maven 调用因依赖解析权限失败，实际运行测试为 0；在具备权限的执行环境使用缓存后，HTTP 首轮 27 项通过，无测试失败。最终代理执行上述 verify-social.ps1：核心 24 项（43.02 秒）、HTTP 27 项（41.07 秒），共 51 项，失败、错误、跳过均 0，退出 0。HTTP 覆盖双向读取与 8 路并发、实际身份失效、格式与越权输入拒绝、409、事件失败全回滚以及查询失败 500；不以空列表掩盖存储故障。集群关闭后 postgres/pg_ctl 无残留。
+
+主代理静态检查、暂存范围和公开边界扫描通过；初始化检查退出 0，共 133 个路径。主代理最终候选复跑结果随后补录，代理自测不替代验收。默认生产注册、Gateway、HTTPS/WSS、NATS 和实际同步消费仍未验证。
+
+## 历史：原核心阶段
 
 日期：2026-12-14。任务：[PW-05-A #23](https://github.com/MilkyChocolate/PlugWorldIM/issues/23)。本阶段基准为本项目 main `5c54d61657af5882f6bd46f63cc7e241ff5c7c72`，实际核心实现提交为 [6ade2d2ee6719f97388e11abe4cf6c45bf1a2176](https://github.com/MilkyChocolate/PlugWorldIM/commit/6ade2d2ee6719f97388e11abe4cf6c45bf1a2176)。负责人为丙（MilkyChocolate），执行代理为 `/root/issue23_social_core`；主代理负责 Git、公开记录与实际复验。这属于 GPT 辅助作者自查，不是另一成员的独立批准。
 
