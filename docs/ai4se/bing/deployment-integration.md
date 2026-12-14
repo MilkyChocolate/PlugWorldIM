@@ -25,6 +25,8 @@ AI 建议复用已有 `backend/java/verify-deployment.py`，新增隔离 Compose
 - `python -m py_compile tests/deploy/test_deploy_integration.py`：通过，退出码 0；只证明 Python 语法可编译。
 - 真实六服务验收：运行中，结果尚未产生；最终交付前应以实际输出更新。本套件预期为 6 个集成测试，内部复用业务检查，不能将两者相加。
 
+主代理从公开候选的干净归档进行独立复验：首次真实构建被 DockerHub manifest HEAD 的 EOF 中断，产品测试 0 项，退出码 1，清理成功；只对这个明确瞬时故障重试一次。重试的 Dockerfile 构建成功，镜像内自包含测试 62 项通过（不是完整 Java 回归），但正式 migrate 容器退出 1，产品测试仍为 0。原脚本只保存 Compose 启动进度，清理后无法回读迁移容器的实际原因；这是诊断材料缺口。按主代理要求，新增清理前保存本项目容器日志、Compose 状态和逐容器状态到临时私有文件；即使 setup/up 失败也收集，不公开原始日志，不绕过失败迁移。迁移根因尚待新候选重现，不能预先归因为网络、换行或权限。
+
 ## 交付与边界
 
 本轮分支 `feat/pw-02-data-deploy-integration`。主代理先形成首笔提交，再 fetch/rebase：甲的 PR #59 已进入 main `84f2b84`，只涉及桌面、SDK 与共享文档，本轮同步无冲突，候选为 `12cf3562ff68192eef5525ecd5e8380c633fb38c`。这只记录当前候选，不预先声称提交已公开；PR 链接及后续验证结果由主代理补充。当前不声称已合并或完成全部 #22。

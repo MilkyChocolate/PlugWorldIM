@@ -162,7 +162,35 @@ class DeploymentIntegration(unittest.TestCase):
         print('Evidence: project=%s public_CA_SHA256=%s' % (cls.project, hashlib.sha256(cert).hexdigest()))
 
     @classmethod
+    def diagnostics(cls):
+        # Capture before deleting containers, including when setUpClass/up failed.
+        # Raw application/driver output stays private; never include it in public evidence.
+        for filename, arguments in (
+            ('compose-logs.log', ['logs', '--no-color', '--timestamps']),
+            ('compose-state.json', ['ps', '--all', '--format', 'json'])):
+            result = cls.compose(arguments, check=False, timeout=60)
+            path = cls.local / filename
+            path.write_text('exit=%s\n%s\n%s' % (result.returncode, result.stdout, result.stderr), encoding='utf-8')
+            path.chmod(0o600)
+        ids = cls.command(['ps', '-aq', '--filter', 'label=com.docker.compose.project=' + cls.project]).stdout.split()
+        states = []
+        for identity in ids:
+            result = cls.command(['inspect', '--format', '{{json .State}}', identity], check=False)
+            states.append({'containerId': identity, 'exit': result.returncode,
+                           'state': result.stdout, 'error': result.stderr})
+        path = cls.local / 'container-states.json'
+        path.write_text(json.dumps(states, indent=2), encoding='utf-8')
+        path.chmod(0o600)
+        print('Private container diagnostics: ' + str(cls.local), flush=True)
+
+    @classmethod
     def cleanup(cls):
+        diagnostic_error = None
+        try:
+            cls.diagnostics()
+        except Exception as error:
+            # Continue owned-resource cleanup but surface the diagnostic failure afterwards.
+            diagnostic_error = type(error).__name__
         for kind, listing, expression in (
             ('container', ['ps', '-aq'], '{{index .Config.Labels "com.docker.compose.project"}}'),
             ('volume', ['volume', 'ls', '-q'], '{{index .Labels "com.docker.compose.project"}}'),
@@ -177,6 +205,8 @@ class DeploymentIntegration(unittest.TestCase):
         if cls.command(['ps', '-aq', '--filter', 'label=com.docker.compose.project=' + cls.project]).stdout.strip():
             raise AssertionError('Test containers remain')
         print('Cleanup: unique project removed; private configuration remains under TEMP')
+        if diagnostic_error:
+            raise AssertionError('Container diagnostics failed (%s); owned resources cleaned' % diagnostic_error)
 
     @classmethod
     def login(cls):
