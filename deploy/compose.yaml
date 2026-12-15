@@ -108,6 +108,9 @@ services:
       - '127.0.0.1:${PWIM_HTTPS_PORT:-8443}:443'
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../docs/swagger/public:/srv/swagger:ro
+      - ../contracts/http/friends.openapi.json:/srv/contracts/friends.openapi.json:ro
+      - ../contracts/http/groups.openapi.json:/srv/contracts/groups.openapi.json:ro
       - caddy-data:/data
       - caddy-config:/config
     healthcheck:

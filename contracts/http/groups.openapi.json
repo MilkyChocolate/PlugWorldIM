@@ -3,18 +3,19 @@
   "info": {
     "title": "PlugWorldIM groups and visible conversation members",
     "version": "1.0.0",
-    "description": "Group creation adapter contract. Default Core registration, Gateway routing and HTTPS integration require separate verification."
+    "description": "Group creation, invitation and visible member snapshot HTTP contract. Production Core/Gateway routes are available. Mutations commit business data, immutable receipts and user_sync_events together. Message sending and incremental Sync are separate contracts."
   },
   "servers": [
     {
-      "url": "https://localhost:8443"
+      "url": "/",
+      "description": "Current HTTPS deployment; same origin as Swagger UI."
     }
   ],
   "paths": {
     "/v1/groups": {
       "post": {
         "operationId": "createGroup",
-        "description": "Create a GROUP from the authenticated actor and their current friends. Reject query parameters and unknown body fields. Raw memberUserIds must contain 1–100 full UUIDs, excluding the actor; UUID letter case is accepted and canonicalized, then targets are sorted and deduplicated. A valid current session and current friendship authorization are required even on replay. The identity is actor plus requestId: matching targets return the original committed 201 result, including original members and createdAt; different targets produce GROUP_REQUEST_CONFLICT. A missing or inconsistent persisted original result is a server failure. No response means unconfirmed: retry the same requestId and targets, never assume rollback. This operation creates no message or member Outbox event.",
+        "description": "Create a GROUP from the authenticated actor and their current friends. Reject query parameters and unknown body fields. Raw memberUserIds must contain 1–100 full UUIDs, excluding the actor; UUID letter case is accepted and canonicalized, then targets are sorted and deduplicated. A valid current session and current friendship authorization are required even on replay. The identity is actor plus requestId: matching targets return the original committed 201 result, including original members and createdAt; different targets produce GROUP_REQUEST_CONFLICT. A missing or inconsistent persisted original result is a server failure. No response means unconfirmed: retry the same requestId and targets, never assume rollback. The same transaction writes conversation.changed and membership.changed user_sync_events for all initial members. It creates no messages or message Outbox rows.",
         "security": [
           {
             "bearerAuth": []
@@ -27,6 +28,12 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/CreateRequest"
+              },
+              "example": {
+                "requestId": "10000000-0000-4000-8000-000000000001",
+                "memberUserIds": [
+                  "20000000-0000-4000-8000-000000000002"
+                ]
               }
             }
           }
@@ -51,7 +58,10 @@
           },
           "400": {
             "description": "VALIDATION_FAILED; no operation effects.",
-            "$ref": "#/components/responses/Rejection"
+            "$ref": "#/components/responses/Rejection",
+            "x-error-codes": [
+              "VALIDATION_FAILED"
+            ]
           },
           "401": {
             "description": "AUTH_REQUIRED, AUTH_TOKEN_INVALID, AUTH_TOKEN_EXPIRED, AUTH_SESSION_REVOKED, AUTH_SESSION_EPOCH_STALE or AUTH_CLIENT_TYPE_MISMATCH; no operation effects.",
@@ -59,17 +69,26 @@
           },
           "403": {
             "description": "AUTHORIZATION_DENIED for an unknown target or a target who is not currently the actor's friend; the entire batch is rejected.",
-            "$ref": "#/components/responses/Rejection"
+            "$ref": "#/components/responses/Rejection",
+            "x-error-codes": [
+              "AUTHORIZATION_DENIED"
+            ]
           },
           "409": {
             "description": "GROUP_REQUEST_CONFLICT for the same actor/requestId and different canonical target set.",
-            "$ref": "#/components/responses/Rejection"
+            "$ref": "#/components/responses/Rejection",
+            "x-error-codes": [
+              "GROUP_REQUEST_CONFLICT"
+            ]
           },
           "500": {
             "description": "INTERNAL_SERVER_ERROR. The operation could not be confirmed; retry its original identity. Internal database and stack details are withheld.",
             "$ref": "#/components/responses/Rejection"
           }
-        }
+        },
+        "tags": [
+          "Groups"
+        ]
       }
     },
     "/v1/groups/{conversationId}/members": {
@@ -88,6 +107,12 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/CreateRequest"
+              },
+              "example": {
+                "requestId": "10000000-0000-4000-8000-000000000001",
+                "memberUserIds": [
+                  "20000000-0000-4000-8000-000000000002"
+                ]
               }
             }
           }
@@ -95,7 +120,10 @@
         "responses": {
           "400": {
             "description": "VALIDATION_FAILED; no operation effects.",
-            "$ref": "#/components/responses/Rejection"
+            "$ref": "#/components/responses/Rejection",
+            "x-error-codes": [
+              "VALIDATION_FAILED"
+            ]
           },
           "401": {
             "description": "AUTH_REQUIRED, AUTH_TOKEN_INVALID, AUTH_TOKEN_EXPIRED, AUTH_SESSION_REVOKED, AUTH_SESSION_EPOCH_STALE or AUTH_CLIENT_TYPE_MISMATCH; no operation effects.",
@@ -103,11 +131,17 @@
           },
           "403": {
             "description": "AUTHORIZATION_DENIED for unknown/DIRECT conversation, inactive or nonmember actor, or any unknown/nonfriend target; whole batch rejected.",
-            "$ref": "#/components/responses/Rejection"
+            "$ref": "#/components/responses/Rejection",
+            "x-error-codes": [
+              "AUTHORIZATION_DENIED"
+            ]
           },
           "409": {
             "description": "GROUP_REQUEST_CONFLICT for the same actor/ADD/conversationId/requestId and different canonical target set.",
-            "$ref": "#/components/responses/Rejection"
+            "$ref": "#/components/responses/Rejection",
+            "x-error-codes": [
+              "GROUP_REQUEST_CONFLICT"
+            ]
           },
           "500": {
             "description": "INTERNAL_SERVER_ERROR. The operation could not be confirmed; retry its original identity. Internal database and stack details are withheld.",
@@ -140,6 +174,9 @@
               "$ref": "#/components/schemas/Id"
             }
           }
+        ],
+        "tags": [
+          "Groups"
         ]
       }
     },
@@ -206,7 +243,10 @@
           },
           "400": {
             "description": "VALIDATION_FAILED; no operation effects.",
-            "$ref": "#/components/responses/Rejection"
+            "$ref": "#/components/responses/Rejection",
+            "x-error-codes": [
+              "VALIDATION_FAILED"
+            ]
           },
           "401": {
             "description": "AUTH_REQUIRED, AUTH_TOKEN_INVALID, AUTH_TOKEN_EXPIRED, AUTH_SESSION_REVOKED, AUTH_SESSION_EPOCH_STALE or AUTH_CLIENT_TYPE_MISMATCH; no operation effects.",
@@ -216,7 +256,10 @@
             "description": "INTERNAL_SERVER_ERROR. The operation could not be confirmed; retry its original identity. Internal database and stack details are withheld.",
             "$ref": "#/components/responses/Rejection"
           }
-        }
+        },
+        "tags": [
+          "Members"
+        ]
       }
     }
   },
@@ -333,7 +376,8 @@
               }
             }
           }
-        }
+        },
+        "description": "After successfully binding a valid requestId, rejection echoes its canonical UUID. Before binding (missing/malformed Bearer header, unknown body fields, malformed JSON, unknown/repeated query keys), response requestId is a fresh server tracking UUID. Never retry a mutation using this new tracking UUID."
       },
       "AddResult": {
         "type": "object",

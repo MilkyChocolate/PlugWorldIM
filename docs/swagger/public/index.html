@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PlugWorldIM HTTP API</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./vendor/swagger-ui.css">
+  <link rel="stylesheet" href="./site.css">
+</head>
+<body>
+  <header>
+    <h1>PlugWorldIM HTTP API</h1>
+    <label for="document">接口文档 / API document</label>
+    <select id="document">
+      <option value="/openapi/friends.openapi.json">好友与唯一私聊 / Friends</option>
+      <option value="/openapi/groups.openapi.json">群与成员快照 / Groups</option>
+    </select>
+    <p>使用当前部署的 Bearer access token。授权仅保留在页面内存中；切换文档后重新授权。</p>
+  </header>
+  <main id="swagger-ui"></main>
+  <script src="./vendor/swagger-ui-bundle.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

@@ -3,7 +3,7 @@
   "info": {
     "title": "PlugWorldIM Friends HTTP API",
     "version": "1.0.0",
-    "description": "Friends adapter contract. This document does not certify default Core/Gateway registration, HTTPS routing or desktop integration."
+    "description": "Friends and unique DIRECT HTTP contract. Production Core and Gateway routes are available. See /docs/ for local Swagger UI and docs/http.md for verified scope and examples."
   },
   "security": [
     {
@@ -329,8 +329,15 @@
           "requestId": {
             "$ref": "#/components/schemas/Id"
           }
-        }
+        },
+        "description": "requestId is a fresh server tracking UUID. Friends requests carry no client operation requestId; retry the same target under the same account."
       }
     }
-  }
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "Current HTTPS deployment; same origin as Swagger UI."
+    }
+  ]
 }

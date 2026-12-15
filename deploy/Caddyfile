@@ -11,6 +11,30 @@ https://localhost {
     handle /v1/* {
         reverse_proxy gateway:8080
     }
+    handle /docs {
+        redir /docs/ 308
+    }
+    handle_path /docs/* {
+        root * /srv/swagger
+        header X-Content-Type-Options nosniff
+        header Referrer-Policy no-referrer
+        header Cache-Control no-store
+        file_server
+    }
+    handle /openapi/friends.openapi.json {
+        root * /srv/contracts
+        rewrite * /friends.openapi.json
+        header Content-Type application/json
+        header Cache-Control no-store
+        file_server
+    }
+    handle /openapi/groups.openapi.json {
+        root * /srv/contracts
+        rewrite * /groups.openapi.json
+        header Content-Type application/json
+        header Cache-Control no-store
+        file_server
+    }
     handle {
         respond "Not found" 404
     }
