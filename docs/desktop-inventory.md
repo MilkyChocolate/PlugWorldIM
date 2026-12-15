@@ -84,6 +84,12 @@ Windows x64 的 Edge 159 打开两个隔离上下文，各自登录、绑定 WSS
 
 命令、退出码、自查和合并复测见 #56 及其 PR。回退可用新 PR 撤销该合并。原有 v4 读写格式兼容，回退会失去独立刷新功能，无需删除本地数据库。
 
+## PW-04 建群或邀请后的首次刷新 · 2026-12-15
+
+甲在 [#81](https://github.com/MilkyChocolate/PlugWorldIM/issues/81) 核对写入回执与随后的群聊列表。若界面提示写入成功但列表刷新失败，请点“刷新群聊”，无需重新建群或邀请。首次读取会等到所有分页结束，再核对回执指向的群及全部所选成员，包括原本已在群中的人。缺项时保留上一次的列表与本地缓存。成员可能在两次请求之间发生变化，手动刷新仍按当前可见结果更新，缺项本身不作为撤权判据。
+
+在 `f43bb81` 的隔离副本中，测试只替换桌面 HTTPS 的 IPC 返回值，使用真实 SQLite。注入加人成功后列表为空的响应，原有两条成员记录和一个无消息群入口都降为零。建群后目标用户只出现在其他会话时也未提示刷新失败。构建后运行 `node --test --test-reporter=spec tests/groups.test.mjs`，修复前 8 项通过、2 项失败（退出 1），修复后 10 项全部通过（退出 0）。覆盖保留旧快照、零新增、禁止重发、手动恢复和跨页读取。未在真实服务上注入缺项。
+
 ## PW-04 建群、邀请和成员同步 · 2026-12-14
 
 甲在 [#53](https://github.com/MilkyChocolate/PlugWorldIM/issues/53) 接续[首阶段 PR #47](https://github.com/MilkyChocolate/PlugWorldIM/pull/47)。群接口见 [#48](https://github.com/MilkyChocolate/PlugWorldIM/pull/48)、[#49](https://github.com/MilkyChocolate/PlugWorldIM/pull/49) 和[默认路由 #52](https://github.com/MilkyChocolate/PlugWorldIM/pull/52)。

@@ -323,7 +323,10 @@ export class Workspace {
       groupError: result.addedMemberUserIds.length ? "group.success" : "group.noChange",
       groupSuccessRevision: this.state.groupSuccessRevision + 1,
     });
-    await this.loadGroups(session, signal);
+    await this.loadGroups(session, signal, {
+      conversationId: result.conversationId,
+      targets: request.targets,
+    });
   }
 
   async refreshGroups() {
@@ -339,15 +342,28 @@ export class Workspace {
 
   // Manual scans also work before the incremental sync routes are available.
   // Keep a confirmed write separate from the outcome of its follow-up read.
-  private async loadGroups(session: Session, signal: AbortSignal) {
+  private async loadGroups(
+    session: Session,
+    signal: AbortSignal,
+    confirmed?: { conversationId: string; targets: readonly string[] },
+  ) {
     const repo = this.repository!;
-    const confirmed = this.state.groupStatus === "success";
     const pending = !!this.state.pendingGroup;
     try {
       const client = this.groupsClient(session);
       const version = await repo.membersVersion();
       const rows = await client.allMembers(signal);
       if (signal.aborted) return;
+      if (confirmed) {
+        // A replay lists only the original additions. Check all selected users
+        // against this group after the last page, including existing members.
+        const missing = new Set(confirmed.targets);
+        for (const row of rows) {
+          if (row.kind === "GROUP" && row.conversationId === confirmed.conversationId)
+            missing.delete(row.member.user.userId);
+        }
+        if (missing.size) throw new WireFailure();
+      }
       await repo.replaceMembers(session.userId, rows, version);
       if (signal.aborted) return;
       await this.readContacts(repo, this.generation);

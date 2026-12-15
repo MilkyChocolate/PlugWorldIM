@@ -115,6 +115,73 @@ test("empty additions succeed, but a failed follow-up read never replays the wri
   assert.equal(calls.length, 4);
 });
 
+test("a confirmed invitation cannot erase a group omitted from the follow-up scan", async (t) => {
+  const newcomer = id(7);
+  const complete = [
+    ...rows,
+    { ...rows[1], member: { ...rows[1].member, user: { ...rows[1].member.user, userId: newcomer } } },
+  ];
+  const scans = [rows, [], complete];
+  const { app, repo, calls } = await workspace(t, ({ requestId, method }) =>
+    method === "GET" ? snapshot(requestId, scans.shift()) : [200, success(requestId, [newcomer])],
+  );
+  await app.refreshGroups();
+  const version = await repo.membersVersion();
+  await app.createGroup([newcomer], group);
+  assert.equal(app.state.groupStatus, "success");
+  assert.equal(app.state.groupError, "group.loadFailed");
+  assert.equal(app.state.groupSuccessRevision, 1);
+  assert.equal(app.state.pendingGroup, null);
+  assert.equal(app.state.groupBusy, false);
+  assert.deepEqual(app.state.groups, rows);
+  assert.deepEqual(app.state.conversations, [group]);
+  assert.deepEqual(await repo.members(), rows);
+  assert.equal(await repo.membersVersion(), version);
+  await app.retryGroup();
+  await app.refreshGroups();
+  assert.deepEqual(calls.map((c) => c.method), ["GET", "POST", "GET", "GET"]);
+  assert.equal(app.state.groupError, "");
+  assert.deepEqual(app.state.groups, complete);
+  assert.deepEqual(await repo.members(), complete);
+  assert.equal(await repo.cursor(), "0");
+});
+
+test("members in a different conversation cannot satisfy a confirmed group write", async (t) => {
+  const { app, repo, calls } = await workspace(t, ({ requestId, method, path }) => {
+    if (method === "GET") return snapshot(requestId, [...members, rows[0]]);
+    return path === "/v1/groups" ? [201, success(requestId)] : [200, success(requestId, [])];
+  });
+  for (const target of [undefined, group]) {
+    await app.createGroup([peer], target);
+    assert.equal(app.state.groupStatus, "success");
+    assert.equal(app.state.groupError, "group.loadFailed");
+    assert.deepEqual(await repo.members(), []);
+    assert.deepEqual(app.state.groups, []);
+    await app.retryGroup();
+  }
+  assert.deepEqual(calls.map((c) => c.method), ["POST", "GET", "POST", "GET"]);
+});
+
+test("the invited member can appear on the last page of the confirmed group", async (t) => {
+  const { app, repo } = await workspace(t, ({ requestId, method, url }) => {
+    if (method === "POST") return [201, success(requestId)];
+    if (url.searchParams.has("afterMemberUserId")) return snapshot(requestId, [rows[1]]);
+    return [
+      200,
+      {
+        requestId,
+        items: [rows[0]],
+        hasMore: true,
+        next: { afterConversationId: group, afterMemberUserId: actor },
+      },
+    ];
+  });
+  await app.createGroup([peer]);
+  assert.equal(app.state.groupError, "group.success");
+  assert.deepEqual(await repo.members(), rows);
+  assert.deepEqual(app.state.groups, rows);
+});
+
 test("only correlated rejections clear pending writes, abandonment does not resend", async (t) => {
   const outcomes = [
     [403, "AUTHORIZATION_DENIED"],
