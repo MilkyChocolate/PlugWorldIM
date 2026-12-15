@@ -82,8 +82,7 @@
             ]
           },
           "500": {
-            "description": "INTERNAL_SERVER_ERROR. The operation could not be confirmed; retry its original identity. Internal database and stack details are withheld.",
-            "$ref": "#/components/responses/Rejection"
+            "description": "A Core GroupsHttp failure uses components/schemas/Error, Cache-Control: no-store and the bound requestId when available, withholding internal details. Gateway connection failures or upstream timeouts may instead produce an infrastructure 500 without this envelope, cache header or operation requestId. No 5xx establishes rollback: preserve the original operation identity and targets when retrying; never treat it as success or an empty result."
           }
         },
         "tags": [
@@ -144,8 +143,7 @@
             ]
           },
           "500": {
-            "description": "INTERNAL_SERVER_ERROR. The operation could not be confirmed; retry its original identity. Internal database and stack details are withheld.",
-            "$ref": "#/components/responses/Rejection"
+            "description": "A Core GroupsHttp failure uses components/schemas/Error, Cache-Control: no-store and the bound requestId when available, withholding internal details. Gateway connection failures or upstream timeouts may instead produce an infrastructure 500 without this envelope, cache header or operation requestId. No 5xx establishes rollback: preserve the original operation identity and targets when retrying; never treat it as success or an empty result."
           },
           "200": {
             "description": "Original committed result, including on replay. All group, member, receipt and user-event writes have committed.",
@@ -253,8 +251,7 @@
             "$ref": "#/components/responses/Rejection"
           },
           "500": {
-            "description": "INTERNAL_SERVER_ERROR. The operation could not be confirmed; retry its original identity. Internal database and stack details are withheld.",
-            "$ref": "#/components/responses/Rejection"
+            "description": "A Core GroupsHttp failure uses components/schemas/Error, Cache-Control: no-store and the bound requestId when available, withholding internal details. Gateway connection failures or upstream timeouts may instead produce an infrastructure 500 without this envelope, cache header or operation requestId. No 5xx establishes rollback: preserve the original operation identity and targets when retrying; never treat it as success or an empty result."
           }
         },
         "tags": [

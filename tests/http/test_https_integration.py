@@ -213,14 +213,43 @@ class HttpIntegration(deployment.DeploymentIntegration):
         body = {'requestId': uid(), 'memberUserIds': [self.accounts['bob']['id']]}
         try:
             self.compose(['stop', 'postgres'])
-            rejected = self.api('groups', '/v1/groups', 'POST', '/v1/groups', 500, body)
-            self.assertEqual('INTERNAL_SERVER_ERROR', rejected['error']['code'])
-            self.assertEqual(body['requestId'], rejected['requestId'])
+            # Gateway's 10s upstream timeout can precede Core's DB failure response.
+            # Infrastructure failures are not guaranteed to use the GroupsHttp envelope.
+            status, _, raw = self.raw('POST', '/v1/groups', body, self.accounts['alice']['token'])
+            self.assertTrue(500 <= status <= 599, 'DB outage must fail explicitly, never succeed')
+            text = raw.decode('utf-8', errors='replace')
+            credentials = [account['token'] for account in self.accounts.values()]
+            credentials.extend(path.read_text().strip() for path in (self.local / 'secrets').iterdir() if path.is_file())
+            def secret_values(value):
+                if isinstance(value, dict):
+                    for key, child in value.items():
+                        if any(word in key.lower() for word in ('password', 'secret', 'key', 'token')) and isinstance(child, str):
+                            yield child
+                        else:
+                            yield from secret_values(child)
+                elif isinstance(value, list):
+                    for child in value:
+                        yield from secret_values(child)
+            for role in ('core', 'gateway'):
+                credentials.extend(secret_values(json.loads((self.local / role / 'config.json').read_text())))
+            self.assertFalse(any(secret and secret in text for secret in credentials),
+                             'Infrastructure response disclosed a credential')
+            for marker in ('jdbc:', 'org.postgresql', 'org.springframework', 'java.net.',
+                           'java.lang.', 'HikariPool', 'Exception', '"trace"',
+                           '"conversationId"', '"addedMemberUserIds"'):
+                self.assertNotIn(marker, text, 'Infrastructure response disclosed internals or a successful result')
         finally:
             self.compose(['start', 'postgres'])
             self.wait(lambda: self.role_health('core') == 'healthy' and self.role_health('gateway') == 'healthy',
                       'both roles recover after isolated DB fault', seconds=150)
         self.api('friends', '/v1/friends', 'GET', '/v1/friends', 200)
+        # A transport 5xx does not establish rollback: retain the original identity.
+        confirmed = self.api('groups', '/v1/groups', 'POST', '/v1/groups', 201, body)
+        self.assertEqual(body['requestId'], confirmed['requestId'])
+        self.assertEqual(confirmed, self.api('groups', '/v1/groups', 'POST', '/v1/groups', 201, body))
+        self.assertEqual(6, self.events(confirmed['conversationId']))
+        self.assertEqual('1', self.sql("SELECT count(*) FROM group_operation_receipts WHERE actor_id='%s' AND request_id='%s';"
+                                     % (self.accounts['alice']['id'], body['requestId'])).stdout.strip())
         self.assertEqual(12, self.events(self.group))
 
 

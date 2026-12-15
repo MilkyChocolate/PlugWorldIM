@@ -12,7 +12,7 @@ https://localhost {
         reverse_proxy gateway:8080
     }
     handle /docs {
-        redir /docs/ 308
+        redir * /docs/ 308
     }
     handle_path /docs/* {
         root * /srv/swagger
