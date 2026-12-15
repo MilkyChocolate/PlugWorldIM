@@ -2,7 +2,7 @@
 
 本模块使用 Java 21、Spring Boot 3.5.16、MyBatis Starter 3.0.5。一个可执行 JAR 提供 `gateway`、`core` 两种角色，采用标准 Maven 源码、测试和资源目录。
 
-当前实现包含角色装配、注册、登录、本人资料、用户名搜索、刷新凭据轮换和会话校验。Core 默认装配好友及群组服务，Gateway 转发好友列表、加好友、建群、加群成员和会话成员分页请求。Gateway 另提供鉴权 HTTP 转发、WebSocket 身份绑定、心跳、NATS 撤销通知及数据库轮询检查。Core 已接入消息事务和周期发布，增量同步仍需查询实现。
+当前实现包含角色装配、注册、登录、本人资料、用户名搜索、刷新凭据轮换和会话校验。Core 默认装配好友及群组服务，Gateway 转发好友列表、加好友、建群、加群成员和会话成员分页请求。Gateway 另提供鉴权 HTTP 转发、WebSocket 身份绑定、心跳、NATS 撤销通知及数据库轮询检查。Core 处理消息事务和周期发布，Gateway 转发用户事件和会话历史的增量同步请求。
 
 群组接口包括 `POST /v1/groups`、`POST /v1/groups/{conversationId}/members` 和 `GET /v1/conversations`。Gateway 转发 Bearer、JSON 和原始查询参数，Core 校验会话和成员资格，并按请求编号处理写入重试。字段及分页游标见 [群组 HTTP 契约](../../contracts/http/groups.openapi.json)。
 
@@ -30,7 +30,9 @@ Gateway 转发 `POST /v1/sync/user` 和 `POST /v1/sync/conversation`。Core 要�
 
 Core 可单独配置 `syncCursorKeyFile`，路径相对配置文件目录，内容为与 JWT 签名密钥不同的至少 32 字节密钥。未配置时按固定用途标签 `plugworldim:sync-cursor-key:v1` 从现有签名密钥派生 HMAC-SHA256 子密钥，无需修改现有部署。各 Core 实例须使用一致的游标签名配置。变更有效密钥会使已有游标失效。
 
-查询实现通过 `SyncHttp.Queries` 注入。用户查询接收已验签的位置，仍须在事务内复核当前会话、用户锁与游标存在性。会话查询还须复核成员资格和序号连续性。缺少查询组件时有效请求返回 503，数据库等内部错误返回 500，两者均不返回数据页或新游标。详见[同步约定](../../docs/sync.md)。
+Core 通过 `SyncHttp.Queries` 注入查询实现。用户查询接收已验签的位置，在事务内复核当前会话、用户锁与游标存在性。会话查询还须复核成员资格和序号连续性。sync 1.0 允许当前有效成员读取完整群历史，包括入群前的消息。无权访问会话返回 403，身份失效返回 401。
+
+Gateway 对重复身份头和超长请求分别返回 400 和 413，响应体可为空。Core 对无效游标返回 400，对不支持的协议版本返回 426。缺少查询组件时有效请求返回 503，内部查询异常返回 500 且响应体只含 `requestId`。错误响应不携带成功页或新游标。客户端应保留上次成功提交的进度，不能从临时错误或 403 推断永久失权。详见[同步约定](../../docs/sync.md)。
 
 ## 构建与测试
 
@@ -43,6 +45,8 @@ powershell -NoProfile -File backend/java/verify-java.ps1
 ```
 
 脚本先运行全部 `*Test`、NatsRevocationIT、NatsMessageIT 和 NatsMessagePublisherIT，再使用刚构建的 JAR 做 PackagedRolesIT。任一步失败、测试跳过、关键报告缺失或 JAR 摘要变化均返回失败。成功后可收集 `backend/java/target/java-verification.json`，其中仅有制品名、SHA-256 和测试计数。Surefire 原始报告可能带有本机属性，保留在本地诊断。此命令不验证 Docker、Caddy 或桌面安装版。
+
+同步验收须同时检查三份报告。`SyncEntryTest` 验证默认双角色、签名分页和 HTTP 错误，`SyncPostgresTest` 验证真实查询、成员权限和并发可见性，`core.im.SyncPagesTest` 验证分页结果。脚本按完整包名核对报告，不能只看总测试数。
 
 ### 分步执行
 
@@ -116,7 +120,7 @@ python backend/java/verify-deployment.py --ca "$local/root.crt" --port 8443 --is
 - `UserMapper` 管理注册及查询，`SessionMapper` 管理会话锁、替换、轮换和退出；`GatewaySessionMapper` 只读取会话槽与撤销原因。
 - Windows 登录请求使用 `clientType=DESKTOP`、`protocolVersion=1`、`deviceId` 和 `clientVersion`；WebSocket 信封版本为 `1.0`，先发送 `auth.bind`，收到 `auth.ack/status=bound` 后才视为已绑定。URL 不接受查询参数。
 - `RevocationWriter.enqueue(eventId,userId,sessionId,reason)` 由当前 `TransactionTemplate` 事务调用，适配器必须强制加入该事务；失败向外传播。理由限定 `LOGOUT`、`REPLACED`、`REVOKED`。后续后台发布器仍由丁维护。
-- 当前 `message.send` 在未绑定时返回拒绝，在已绑定但消息模块尚未接入时关闭连接，不返回成功 ACK。
+- 未绑定连接不能发送 `message.send`。已绑定连接仅在 Core 提交成功且 Gateway 核对回执后收到成功 ACK。连接中断且结果未知时，重试须沿用原请求号。
 - 访问令牌到期仅关闭旧连接（轮询关闭码 1008、原因 AUTH_TOKEN_EXPIRED），不发送会话撤销通知；客户端可刷新后新建连接并重新绑定。主动刷新成功后也应关闭旧连接，以新令牌建立新连接；同一连接不支持再次 auth.bind。真正的 REPLACED/LOGOUT/REVOKED 通知只影响匹配的旧 sessionId，不能清除新会话。
 
 任务与交接见 [Java 工作记录](../../docs/java-work.md)。

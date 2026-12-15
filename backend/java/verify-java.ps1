@@ -43,7 +43,8 @@ foreach ($report in Get-ChildItem -LiteralPath $reports -Filter 'TEST-*.xml' -Fi
     $counts.Add($name, $ran)
     $total += $ran
 }
-$requiredSuites = @('AuthPostgresTest', 'RoleAssemblyTest', 'SyncEntryTest', 'MessageEntryTest',
+$requiredSuites = @('AuthPostgresTest', 'RoleAssemblyTest', 'MessageEntryTest',
+                    'SyncEntryTest', 'SyncPostgresTest', 'core.im.SyncPagesTest',
                     'CoreOutboxWiringTest', 'PackagedRolesIT') + $natsSuites
 foreach ($required in $requiredSuites) {
     if (-not $counts.Contains("io.github.milkychocolate.plugworldim.$required")) {
