@@ -7,7 +7,7 @@
 | 操作 | 输入与成功结果 | 重试与拒绝 |
 | --- | --- | --- |
 | GET /v1/friends | 无 body/query；200 friends 完整双向列表，按 username C 排序后 userId 排序 | 失败不覆盖客户端缓存；不是分页入口 |
-| PUT /v1/friends/{friendUserId} | 无 body/query；首次 201/created=true，重放或反向添加 200/created=false；friendshipId=directConversationId | 同账号与目标重试；normalizedPair 及 memberUserIds 是 UUID 升序的两个账号；未知目标 404、自身 400、不一致持久状态 409 |
+| PUT /v1/friends/{friendUserId} | 无 body/query；首次 201/created=true，重放或反向添加 200/created=false；friendshipId=directConversationId | 同账号与目标重试；normalizedPair 及 memberUserIds 是 UUID 升序的两个账号；未知目标 404、自身 422、不一致持久状态 409 |
 | POST /v1/groups | JSON requestId、memberUserIds；原始数组 1–100 个 UUID，不含自己；201 包括创建人和初始成员、会话 UUID、原始 createdAt | actor/CREATE/requestId 去重；同规范化目标重放原始 201，不同目标 409；当前会话/好友授权重验 |
 | POST /v1/groups/{conversationId}/members | 同一请求形状；200 的 addedMemberUserIds 仅含实际新增/恢复成员，可为空 | actor/ADD/conversation/requestId 独立键；任何当前成员可邀请自己的好友；非成员、DIRECT、未知会话或任一非好友目标统一 403 |
 | GET /v1/conversations | 必需 requestId；limit 默认 100、1–100；200 当前可见会话的活跃成员行 | 后续同时带 afterConversationId/afterMemberUserId；按 UUID 二元组递增；继续到 hasMore=false，不设总页数上限 |
