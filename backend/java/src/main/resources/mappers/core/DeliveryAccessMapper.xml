@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.github.milkychocolate.plugworldim.core.persistence.DeliveryAccessMapper">
+  <select id="allowed" resultType="java.time.Instant" useCache="false">
+    SELECT m.created_at
+      FROM messages m
+      JOIN outbox_events e ON e.message_id=m.server_message_id AND e.event_type='message.created'
+      JOIN conversation_members c ON c.conversation_id=m.conversation_id AND c.left_at IS NULL
+      JOIN sessions s ON s.user_id=c.user_id AND s.status='ACTIVE' AND s.expires_at > clock_timestamp()
+     WHERE m.server_message_id=#{message} AND c.user_id=#{user} AND s.session_id=#{session}
+       AND s.session_epoch=#{epoch} AND e.payload=CAST(#{event} AS jsonb)
+       AND e.payload=jsonb_build_object(
+           'conversationId',m.conversation_id::text,'messageId',m.server_message_id::text,
+           'senderId',m.sender_id::text,'seq',m.seq,'createdAt',e.payload->>'createdAt',
+           'content',jsonb_build_object('kind',m.kind,'text',m.text_body))
+  </select>
+</mapper>

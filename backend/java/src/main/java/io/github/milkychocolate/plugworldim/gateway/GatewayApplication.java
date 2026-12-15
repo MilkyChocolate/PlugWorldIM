@@ -28,6 +28,16 @@ import org.springframework.web.socket.config.annotation.EnableWebSocket;
 public class GatewayApplication {
     @Profile("!db-only")
     @Bean(destroyMethod = "close")
+    AutoCloseable messageSubscription(Connection nats, Gateway gateway) throws InterruptedException, TimeoutException {
+        // Separate dispatcher so a slow delivery decision cannot queue behind or delay revocations.
+        var dispatcher = nats.createDispatcher(message -> gateway.onMessage(message.getData()));
+        dispatcher.subscribe("message.created");
+        nats.flush(Duration.ofSeconds(2));
+        return () -> nats.closeDispatcher(dispatcher);
+    }
+
+    @Profile("!db-only")
+    @Bean(destroyMethod = "close")
     AutoCloseable revocationSubscription(Connection nats, Gateway gateway) throws InterruptedException, TimeoutException {
         // Broadcast to every Gateway instance, each of which owns different sockets.
         var dispatcher = nats.createDispatcher(message -> gateway.onRevocation(message.getData()));
