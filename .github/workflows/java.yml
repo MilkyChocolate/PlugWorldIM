@@ -1,0 +1,72 @@
+name: Java
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify-java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Prepare verification tools
+        working-directory: ${{ runner.temp }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o maven.zip https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.15/apache-maven-3.9.15-bin.zip
+          echo '251c676eb88684d6dd86c666817979d256a335c31ad34ab0e1df17eeca1cd504a6c890e906a46d04e51cc7a4fb02f33a75971ef750558034e0a81c257be02267  maven.zip' | sha512sum -c -
+          unzip -q maven.zip
+          chmod +x apache-maven-3.9.15/bin/mvn
+          curl -fsSL --retry 3 -o nats.tar.gz https://github.com/nats-io/nats-server/releases/download/v2.10.29/nats-server-v2.10.29-linux-amd64.tar.gz
+          echo 'e314da74a83a1d3876db8814c27eb990fe729640fd6452025b441bcede8390da  nats.tar.gz' | sha256sum -c -
+          tar -xzf nats.tar.gz
+          python3 --version
+          psql=/usr/lib/postgresql/16/bin/psql
+          "$psql" --version
+          for module in SOCIAL GROUP; do
+            echo "PWIM_${module}_PSQL=$psql" >> "$GITHUB_ENV"
+            echo "PWIM_${module}_PYTHON=$(command -v python3)" >> "$GITHUB_ENV"
+          done
+
+      - name: Verify Java and run packaged roles
+        shell: pwsh
+        run: |
+          $maven = Join-Path $env:RUNNER_TEMP 'apache-maven-3.9.15/bin/mvn'
+          $nats = Join-Path $env:RUNNER_TEMP 'nats-server-v2.10.29-linux-amd64/nats-server'
+          $log = Join-Path $env:RUNNER_TEMP 'java-verification.log'
+          try {
+            ./backend/java/verify-java.ps1 -Maven $maven -NatsServer $nats *> $log
+          } catch {
+            # Do not publish test output, local properties or raw Surefire reports.
+            foreach ($file in Get-ChildItem backend/java/target/surefire-reports/TEST-*.xml -ErrorAction SilentlyContinue) {
+              [xml]$report = Get-Content -Raw -LiteralPath $file.FullName
+              $suite = $report.testsuite
+              if ([int]$suite.failures + [int]$suite.errors + [int]$suite.skipped -gt 0) {
+                Write-Host "Failed or skipped tests in $($file.Name)"
+              }
+            }
+            throw
+          }
+          $summary = Get-Content -Raw backend/java/target/java-verification.json | ConvertFrom-Json
+          Write-Host "Passed $($summary.tests) tests. JAR SHA-256 $($summary.sha256)"
+
+      - name: Save verification counters and digest
+        uses: actions/upload-artifact@v6
+        with:
+          name: java-verification
+          path: backend/java/target/java-verification.json
+          if-no-files-found: error
+          retention-days: 14
