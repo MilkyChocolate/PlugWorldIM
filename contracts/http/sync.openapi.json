@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "PlugWorldIM incremental sync (candidate)",
+    "title": "PlugWorldIM incremental sync",
     "version": "1.0.0",
-    "description": "Current sync 1.0 candidate for #14/#85. Real queries were exercised in #84 on candidate 3dce092; product history policy and access-loss scope remain pending team confirmation. Swagger integration and installed Windows client acceptance are not claimed."
+    "description": "Sync 1.0 contract for #14/#85. An active group member may read the full group history, including messages before first joining and during an absence before rejoining. Online conversation access is denied to nonmembers, former members and unavailable conversations; invalid authentication sessions are rejected separately. Explicit access loss, offline cache revocation, independent member removal and automatic restoration are deferred. Swagger integration and installed Windows client acceptance are tracked separately."
   },
   "servers": [
     {
@@ -15,7 +15,7 @@
     "/v1/sync/user": {
       "post": {
         "operationId": "syncUser",
-        "description": "Authenticated account only. Stable user event prefix; no session.revoked or message events. No query parameters or extra body keys. Unreadable conversation/member events, including lookahead, fail the whole page; do not advance the cursor. A persistent unreadable event can block later user events. Sync 1.0 does not signal permanent revocation or restoration.",
+        "description": "Authenticated account only. Stable user event prefix; no session.revoked or message events. No query parameters or extra body keys. Unreadable conversation/member events, including lookahead, fail the whole page; retain the prior committed cursor and local state. A persistent unreadable event can block later user events. Sync 1.0 does not signal permanent revocation or restoration; ordinary 403/503, missing snapshots and temporary failures must not be treated as permanent access loss.",
         "security": [
           {
             "bearerAuth": []
@@ -215,7 +215,7 @@
     "/v1/sync/conversation": {
       "post": {
         "operationId": "syncConversation",
-        "description": "Current active membership required even for afterSeq above head. Messages start at afterSeq+1 if below head. Current implementation has no join-time filter: active members can read earlier history including absence periods; product policy is pending confirmation. Nonmembers/former members are denied. Ordinary 403 does not establish permanent cache revocation. No query parameters or extra body keys.",
+        "description": "Current active membership required even for afterSeq above head. Messages start at afterSeq+1 if below head. Active group members may read the full history, including messages before first joining and during an absence before rejoining; there is no join-time filter. Nonmembers, former members and unavailable conversations are denied online conversation access; invalid authentication sessions receive 401. Ordinary 403 does not establish permanent cache revocation or authorize deleting local history. No query parameters or extra body keys.",
         "security": [
           {
             "bearerAuth": []
@@ -403,7 +403,7 @@
             }
           },
           "403": {
-            "description": "Conversation missing or current account is not an active member.",
+            "description": "Conversation missing or current account is not an active member. This ordinary 403 is not a permanent access-loss signal; retain committed local history and progress.",
             "headers": {
               "Cache-Control": {
                 "schema": {

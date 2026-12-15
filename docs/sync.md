@@ -1,6 +1,6 @@
 # HTTPS 增量同步接线约定
 
-状态：#14 / #85 的 1.0 候选提供真实 Core 查询，复用现有 HTTP、鉴权、SyncInput/SyncRequest/SyncCursor。候选 `3dce092`（基线 `06f593c`）在 Windows / Maven 3.9.9 / JDK 25.0.5（release 21）/ PostgreSQL 16.16 下相关测试 37/37 通过（同步 18、相关回归 19）；#84 已在该候选和 main `06f593c` 桌面构建上联通真实查询。产品历史授权范围及本期失权扩展取舍尚待团队确认。此处记录当前行为，不表示正式合并或安装版验收通过。
+状态：#14 / #85 的 sync 1.0 契约已按丙确认的交付范围及乙确认的现行 HTTP 错误映射定稿；#85 仍是待合并候选。真实 Core 查询复用现有 HTTP、鉴权、SyncInput/SyncRequest/SyncCursor。候选 `3dce092`（基线 `06f593c`）在 Windows / Maven 3.9.9 / JDK 25.0.5（release 21）/ PostgreSQL 16.16 下相关测试 37/37 通过（同步 18、相关回归 19）；#84 已在该候选和 main `06f593c` 桌面构建上联通真实查询。这些证据不代表 `2ab7c09` 的最终回归、正式合并或安装版验收通过。
 
 两个入口均为 HTTPS POST：`/v1/sync/user` 和 `/v1/sync/conversation`。仅通过 Authorization Bearer 传递凭据，不接受 URL/query/body 凭据或查询参数。用户身份由当前有效会话取得，不能信任请求中的用户 ID。
 
@@ -24,7 +24,7 @@ JSON 解码器必须保留数值精度（BigInteger/BigDecimal 或精确整数�
 
 返回字段为 syncVersion、type=sync.user.page、requestId、events、nextCursor、hasMore。每个事件包含 eventId、cursor、kind、subjectId、revision。项目支持 friend.changed、conversation.changed、membership.changed，不返回消息、会话撤销或插件事件。
 
-`membership.changed` 另须包含与 subjectId 平级的 `userId`，表示受影响成员，subjectId 保持 conversationId。服务端从事件 payload.userId 投影，不得用接收账号或当前绑定账号替代。缺失或非法成员 UUID 是存储事件错误：整页失败，不跳过该事件、不返回成功空页、不签发推进后的 nextCursor。HTTP 错误映射由乙接线，不将存储错误伪装成客户端请求错误。
+`membership.changed` 另须包含与 subjectId 平级的 `userId`，表示受影响成员，subjectId 保持 conversationId。服务端从事件 payload.userId 投影，不得用接收账号或当前绑定账号替代。缺失或非法成员 UUID 是存储事件错误：整页失败，不跳过该事件、不返回成功空页、不签发推进后的 nextCursor。现行 HTTP 错误映射已经乙确认，不将存储错误伪装成客户端请求错误。
 
 ```json
 {"kind":"membership.changed","subjectId":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","userId":"cccccccc-cccc-4ccc-8ccc-cccccccccccc","revision":1,"eventId":"dddddddd-dddd-4ddd-8ddd-dddddddddddd","cursor":"服务器签发的不透明令牌"}
@@ -36,7 +36,7 @@ JSON 解码器必须保留数值精度（BigInteger/BigDecimal 或精确整数�
 
 每页最多 effectiveLimit 个事件，额外读取一条以判断 hasMore。非空页 nextCursor 等于最后一个事件的 cursor；空页保留输入 cursor，hasMore=false。必须保证已提交事件前缀稳定，不能只依赖全局递增 ID 而跳过并发晚提交的事件。候选读侧使用 READ COMMITTED，在独立语句锁定当前用户并重验会话后，再确认输入游标属于该用户的可同步事件、查询有序前缀；writer 必须在分配该用户游标前取得相同锁。探测行也接受严格校验，探测行损坏时整页失败。
 
-**1.0 失权限制：** 当前 SDK 严格拒绝额外事件字段。会话不存在（存储不一致）与会话存在但当前成员权限不可用在 Core 内部区分，均返回通用 HTTP 500（仅 requestId），不返回成功页或 nextCursor；包括不可读的探测行。普通 403、503、快照缺项和临时故障不是明确永久失权信号。若用户页或必要快照失败，客户端保留失败页的原游标和已提交状态，重取该页；未确认请求不自动重发。持续不可读的事件可能阻塞后续用户事件和本轮其他会话历史补拉，不能将无限重试视为已完成失权处理。单个会话历史的普通 403 仅使该会话本轮不可用，其他会话可继续。1.0 不保证离线缓存撤权、独立成员移除或自动复权。开放退群或移除功能前需明确并联合验收这些能力；本期是否延期仍待团队确认。
+**1.0 失权限制：** 当前 SDK 严格拒绝额外事件字段。会话不存在（存储不一致）与会话存在但当前成员权限不可用在 Core 内部区分，均返回通用 HTTP 500（仅 requestId），不返回成功页或 nextCursor；包括不可读的探测行。普通 403、503、快照缺项和临时故障不是明确永久失权信号，不能据此清理本地历史、跳过事件或推进游标。若用户页或必要快照失败，客户端保留失败页的原游标和已提交状态，重取该页；未确认请求不自动重发。持续不可读的事件可能阻塞后续用户事件和本轮其他会话历史补拉，不能将无限重试视为已完成失权处理。单个会话历史的普通 403 仅使该会话本轮不可用，其他会话可继续。本期明确延期失权、离线缓存撤权、独立成员移除及自动复权机制；开放退群或移除功能前须统一完善权限机制并联合验收。
 
 ## 会话分页
 
@@ -44,7 +44,7 @@ JSON 解码器必须保留数值精度（BigInteger/BigDecimal 或精确整数�
 
 核验当前成员资格，不存在或无权访问的会话统一返回 403 / AUTHORIZATION_DENIED。消息从 afterSeq 后按连续序号返回，缺口应明确失败，不能返回伪成功页。超过当前已提交头部时返回空页且 hasMore=false；下一页使用本页最后一个 seq。候选以用户锁 → 会话行锁的顺序锁定当前授权与 `next_seq`，已提交头部为 `next_seq - 1`；按头部计算应读数量（含探测行），逐条校验连续序号，不将查询 requestId 覆盖消息原始 requestId。
 
-**当前候选历史范围（产品策略待确认）：** 查询仅按当前有效成员资格及 afterSeq 过滤，没有加入时间或历史授权起点过滤。有效成员可读取加入前及再次加入前（含离群期间）的历史；非成员、已退出成员及失效会话不能在线读取。#84 已验证首次加入前 403、加入后从 0 补齐完整历史；重新加入的完整历史行为仍需定向回归，不代表客户端自动复权已实现。首次从 0 开始，已有记录从当前账号该会话已提交的连续位置续读，不跳过缺口。该段描述实现行为，不替代团队对历史授权范围的正式确认。
+**本期历史授权范围：** 查询按当前有效成员资格及 afterSeq 过滤，不设加入时间或历史授权起点。当前有效群成员可读取完整群历史，包括首次加入前和重新加入前（含离群期间）的消息；非成员、已退出成员及失效会话必须拒绝在线访问。#84 已验证首次加入前 403、加入后从 0 补齐完整历史；`2ab7c09` 增加重新入群后的服务端定向测试，尚待最终回归。这不代表客户端自动复权已实现。首次从 0 开始，已有记录从当前账号该会话已提交的连续位置续读，不跳过缺口。
 
 ## 响应与客户端事务
 
@@ -52,12 +52,12 @@ JSON 解码器必须保留数值精度（BigInteger/BigDecimal 或精确整数�
 
 甲的客户端应在同一个本地事务内保存整页数据和连续进度；失败则一起回滚。按 hasMore 继续拉取直到终止页，不设置任意总页数上限。重复页不产生重复消息。服务端分页与权限已通过真实 PostgreSQL 专项测试；#84 已验证客户端用户页、会话页提交失败后的回滚与重取。
 
-## 候选验证与 HTTP 文档
+## 验证与 HTTP 文档
 
-候选 OpenAPI 位于 `contracts/http/sync.openapi.json`，描述当前 1.0 查询与既有错误映射。成功、空页及错误示例仅作结构说明；示例游标不是可用签名，不得作为实际请求凭据。未引入 1.1、新错误码、数据库迁移或快照接口。
+定稿的 sync 1.0 OpenAPI 位于 `contracts/http/sync.openapi.json`，描述当前查询与既有错误映射。成功、空页及错误示例仅作结构说明；示例游标不是可用签名，不得作为实际请求凭据。未引入 1.1、新错误码、数据库迁移或快照接口。Swagger 接入及真实 HTTPS 验收由丙在 #26 跟进。
 
 候选 `3dce092` 本机复测：SyncPagesTest 4/4、SyncPostgresTest 12/12、SyncEntryTest 2/2、RoleAssemblyTest 5/5、MessagePostgresTest 11/11、CoreOutboxWiringTest 3/3，共 37/37，失败、错误、跳过均为 0。BUILD SUCCESS（2026-12-15 17:19:15 +08:00）；未单独采集进程数值退出码。
 
 甲 #84 的独立证据（#85 候选 `3dce092`，桌面 main `06f593c`）：真实 Caddy HTTPS/WSS、Gateway/Core、PostgreSQL、NATS、文件 SQLite；Windows Edge 桌面构建以临时桥接替代 Tauri IPC。已验证真实用户事件及快照、断线补齐、首次 ACK 丢失后的历史归并且无需重发、101 条消息 100+1 分页与第二页故障后从 100 续读、首次入群前拒绝和入群后完整读取。两端 101 行，数据库 101 条消息及 101 条已发布关联事件，next_seq=102。与丁侧本机测试分开记录，不计为安装版验收或明确失权/自动复权验证。
 
-本次补充的重新入群定向测试为当前候选行为刻画（隔离数据库模拟离群，实际加人业务恢复成员资格），尚未运行，不计入 37 项。最终候选回归、CI、正式历史策略、Swagger 接入及 Windows 安装版验收仍待完成。甲负责桌面/SDK，乙负责公共入口及 Java 验证接线，丙负责 Swagger/HTTPS 验收；#14/#85 保持阶段性状态。
+`2ab7c09` 补充重新入群定向测试（隔离数据库模拟离群，实际加人业务恢复成员资格）；该测试尚未运行，不计入上述 37 项。最终候选回归、CI、Swagger 接入及 Windows 安装版验收仍待完成。甲负责桌面/SDK，乙负责公共入口及 Java 验证接线，丙负责 Swagger/HTTPS 验收；#14/#85 保持阶段性状态。
