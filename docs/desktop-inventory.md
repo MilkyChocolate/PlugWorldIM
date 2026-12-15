@@ -1,6 +1,14 @@
 # PW-01 · 桌面与协议 SDK 核验
 
-2026-12-12 初检，2026-12-14 更新 · 甲（nilesthump） · [总任务 #9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) · 丁已[核对 SDK 盘点](ding-sdk-review.md)。
+2026-12-12 初检，2026-12-15 更新 · 甲（nilesthump） · [总任务 #9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) · 丁已[核对 SDK 盘点](ding-sdk-review.md)。
+
+## PW-04 自动续期和草稿 · 2026-12-15
+
+[甲的 #65](https://github.com/MilkyChocolate/PlugWorldIM/issues/65) 修复登录续期后当前聊天关闭、未发送文字丢失的问题。只有用户、会话 ID 和会话代次均相同才复用工作区。已关闭的对话不会重新打开。退役旧连接后使用新令牌绑定，先读取当前对话的本地记录，绑定成功再同步。未确认的发送保留原请求供手动重试。草稿只在内存中，退出、换号或会话失效时清空。
+
+在 Windows Edge 159 加载桌面构建产物，使用隔离六服务的真实 HTTPS 和 WSS。打开私聊输入草稿，只将页面时钟前移 880 秒，等待 30 秒定时检查触发真实续期。主线 `a85f8b8` 的第二次绑定成功后输入框消失，重开草稿为空。修复后输入框保持挂载，草稿原样保留。设置页手动续期后返回仍可发送，只有手动点击时发出一帧。退出后换另一个账号打开同一私聊，输入框为空，另一端登录替换当前会话后回到登录页。
+
+服务端使用 [#61 的候选 797f116](https://github.com/MilkyChocolate/PlugWorldIM/commit/797f116)，消息发送用其真实提交回执。临时桥接模拟 Tauri IPC、系统凭据及窗口能力，按账号执行真实 SQLite 事务。测试进程单独信任本地 Caddy 根证书。增量同步返回 503，历史补齐及安装版验收为 NOT_RUN。命令、退出码和合并复测见 #65。可另开 PR 回退，无需迁移数据库。
 
 ## PW-04 好友刷新与离线恢复 · 2026-12-14
 

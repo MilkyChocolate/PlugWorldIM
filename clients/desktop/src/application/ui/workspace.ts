@@ -184,7 +184,7 @@ export class Workspace {
     });
     return this.appearanceWrites;
   }
-  private async stop() {
+  private async stop(renewal?: Session) {
     this.generation++;
     this.groupController.abort();
     this.groupController = new AbortController();
@@ -195,30 +195,41 @@ export class Workspace {
     const old = this.sync;
     this.sync = null;
     this.offlineRepository = null;
-    this.repository = null;
     this.friendRevision++;
     this.listRevision++;
-    this.activity.clear();
     const failures: unknown[] = [];
     try {
-      this.publish({
-        ...initialGroups,
-        groups: [],
-        page: "Chat",
-        session: null,
-        offlineAccount: null,
-        profile: null,
-        friendsStatus: "loading",
-        friends: [],
-        results: [],
-        conversations: [],
-        selected: "",
-        messages: [],
-        connection: "offline",
-        sync: "idle",
-        unavailable: [],
-        previews: {},
-      });
+      if (renewal) {
+        // Shell owns the draft. Even a transient empty owner or selection discards it.
+        this.publish({
+          session: renewal,
+          connection: "offline",
+          sync: "idle",
+          groupBusy: false,
+          ...(this.state.pendingGroup && { groupStatus: "unconfirmed", groupError: "group.unconfirmed" }),
+        });
+      } else {
+        this.repository = null;
+        this.activity.clear();
+        this.publish({
+          ...initialGroups,
+          groups: [],
+          page: "Chat",
+          session: null,
+          offlineAccount: null,
+          profile: null,
+          friendsStatus: "loading",
+          friends: [],
+          results: [],
+          conversations: [],
+          selected: "",
+          messages: [],
+          connection: "offline",
+          sync: "idle",
+          unavailable: [],
+          previews: {},
+        });
+      }
     } catch (error) {
       failures.push(error);
     }
@@ -372,16 +383,24 @@ export class Workspace {
   }
   private async bind(session: Session, op: number) {
     if (op !== this.operation) return;
-    const pendingGroup = this.state.session?.userId === session.userId ? this.state.pendingGroup : null;
-    await this.stop();
+    const current = this.state.session;
+    const existing =
+      current?.userId === session.userId &&
+      current.sessionId === session.sessionId &&
+      current.sessionEpoch === session.sessionEpoch
+        ? this.repository
+        : null;
+    await this.stop(existing ? session : undefined);
     if (op !== this.operation) return;
     const owner = this.auth,
       g = this.generation,
       active = () => g === this.generation && op === this.operation,
-      repo = accountRepository(session.userId);
-    await repo.initialize();
-    await repo.recoverPending();
-    if (!active()) return;
+      repo = existing ?? accountRepository(session.userId);
+    if (!existing) {
+      await repo.initialize();
+      await repo.recoverPending();
+      if (!active()) return;
+    }
     const send = new SendApplication(repo, session);
     send.onSessionNotice = (reason) => {
       if (!active()) return;
@@ -410,16 +429,11 @@ export class Workspace {
       ),
     );
     this.sync = sync;
-    const [conversations, friends] = await Promise.all([repo.conversationIds(), repo.friends()]);
-    if (!active()) return;
-    this.publish({
-      session,
-      friends,
-      conversations,
-      error: null,
-      pendingGroup,
-      ...(pendingGroup && { groupStatus: "unconfirmed", groupError: "group.unconfirmed" }),
-    });
+    if (!existing) {
+      const [conversations, friends] = await Promise.all([repo.conversationIds(), repo.friends()]);
+      if (!active()) return;
+      this.publish({ session, friends, conversations, error: null });
+    }
     this.detach.push(
       send.observe((s) => {
         if (active()) {
@@ -463,9 +477,17 @@ export class Workspace {
           });
       }),
     );
+    if (this.state.selected) {
+      // Reopen locally. The fresh socket starts synchronization once it is bound.
+      try {
+        await sync.selectConversation(this.state.selected);
+      } catch (error) {
+        this.failure(error, active());
+      }
+      if (!active()) return;
+    }
     await this.updateList(repo, g);
     if (!active()) return;
-    this.publish({ selected: "", messages: [] });
     send.connect(this.state.endpoint.replace(/^https:/, "wss:") + "/v1/ws");
     void this.refreshGroups();
     this.refreshTimer = setInterval(() => {
