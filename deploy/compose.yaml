@@ -112,6 +112,7 @@ services:
       - ../contracts/http/auth.openapi.json:/srv/contracts/auth.openapi.json:ro
       - ../contracts/http/friends.openapi.json:/srv/contracts/friends.openapi.json:ro
       - ../contracts/http/groups.openapi.json:/srv/contracts/groups.openapi.json:ro
+      - ../contracts/http/sync.openapi.json:/srv/contracts/sync.openapi.json:ro
       - caddy-data:/data
       - caddy-config:/config
     healthcheck:

@@ -42,6 +42,13 @@ https://localhost {
         header Cache-Control no-store
         file_server
     }
+    handle /openapi/sync.openapi.json {
+        root * /srv/contracts
+        rewrite * /sync.openapi.json
+        header Content-Type application/json
+        header Cache-Control no-store
+        file_server
+    }
     handle {
         respond "Not found" 404
     }
