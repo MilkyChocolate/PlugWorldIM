@@ -2,6 +2,10 @@
 
 本清单对应 [实际盘点](ding-inventory.md)，由丁执行、甲评审。每阶段验证后单独提交；测试失败先修复，不把尚未运行的验证记为通过。
 
+## 当前交接（2026-12-15）
+
+下方“本轮交接”和各组件检查是 2026-12-12 至 13 日的历史快照，不代表当前阻塞。PW-06 消息事务与 WSS 已经 [#61](https://github.com/MilkyChocolate/PlugWorldIM/pull/61) 合入，PW-07 同步查询和定稿契约已经 [#85](https://github.com/MilkyChocolate/PlugWorldIM/pull/85) 合入 main `8d70c3a`。丁的当前工作是逐项核对 [#12](https://github.com/MilkyChocolate/PlugWorldIM/issues/12)、[#13](https://github.com/MilkyChocolate/PlugWorldIM/issues/13)、[#14](https://github.com/MilkyChocolate/PlugWorldIM/issues/14)、[#15](https://github.com/MilkyChocolate/PlugWorldIM/issues/15) 的最终证据和 main 复核；协议及安装版证据见 [同步约定](sync.md)、[WSS 约定](wss.md)和[集成验证清单](ding-integration-cases.md)。#11 的盘点及许可声明也须按真实制品复核。缺失验证继续写 NOT_RUN，不能把其他成员的测试计为丁独立测试。
+
 | 顺序 | 任务与提交边界 | 开始条件 | 最低验证 |
 | --- | --- | --- | --- |
 | 1 | PW-01：盘点与接口确认 | 已明确模块职责 | 字段、协议、事务边界与负责人确认 |
@@ -18,7 +22,7 @@ Java 根包采用项目约定的 `io.github.milkychocolate.plugworldim`，实际
 
 产品应能独立构建和运行。消息、序号和 Outbox 插入共用事务；服务成功结果必须在事务提交后才由入口发送。发布成功但数据库提交失败会导致重投，必须明确至少一次投递语义。
 
-## 本轮交接
+## 早期交接快照
 
 - 分支：`feat/ding-messages-sync`，基于本地 main 的 `0ddf8d4` 创建；未推送，未声称已与最新远端同步。
 - 已完成消息、Outbox 与同步职责清单，见 [实际盘点](ding-inventory.md)。
@@ -57,7 +61,7 @@ Java 根包采用项目约定的 `io.github.milkychocolate.plugworldim`，实际
 
 下一阶段先提供 [会话撤销 Outbox 最小接口](outbox-contract.md)，与乙 #4/#5/#7、丙 PW-02 对齐，不等待整个 PW-03 或 PW-06 完成。真实持久化依赖 Maven/MyBatis、数据源与表结构；接入后先支持会话撤销，再实现消息事务和同步查询。当前只完成可独立测试的组件，不将整项 PW-06/PW-07 标记为完成。
 
-## 丁的任务入口与本轮交接
+## 早期任务入口快照
 
 | 工作 | Issue | 当前状态 |
 | --- | --- | --- |

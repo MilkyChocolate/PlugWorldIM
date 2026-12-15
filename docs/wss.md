@@ -1,6 +1,6 @@
 # 消息 WSS 接口与接线约定
 
-状态：消息事务、提交后 ACK、Core 定时发布及 Gateway 消息推送已在隔离 PostgreSQL/NATS 和本地 WebSocket 下连通；Caddy WSS 与 Windows 桌面联调尚未验收。
+状态：消息事务、提交后 ACK、Core 定时发布及 Gateway 消息推送已通过隔离 PostgreSQL/NATS 和本地 WebSocket 验证。甲的 [#86](https://github.com/MilkyChocolate/PlugWorldIM/issues/86) 记录同提交 Windows NSIS 安装版经真实 Caddy HTTPS/WSS 收发、断线补齐与重启，[#87](https://github.com/MilkyChocolate/PlugWorldIM/issues/87) 记录安装版发送侧丢 ACK 后沿用原 requestId 重试。它们是甲侧联验，不计作丁独立测试；丁的 #13/#15 结单及最终 main 复核仍待记录。
 
 入口为 `wss://localhost:8443/v1/ws`。先完成 TLS/WebSocket 握手，再通过 auth.bind/auth.ack 绑定会话。令牌仅放在 auth.bind 的 payload 中，不放进 URL。Gateway/鉴权由乙负责。
 
@@ -38,4 +38,4 @@ Core 使用同一数据源的 `SpringMessageTransactions` 和 `MessagePublisher`
 
 正式 PostgreSQL 迁移下的隔离测试已覆盖同请求并发重试、不同请求并发序号、非成员及撤销会话拒绝、消息或事件写入失败后的事务回滚，以及消息事件发布成功后标记、flush 失败保留待发布状态和无效载荷拒发。默认 Core/Gateway 测试已通过实际 WebSocket 帧验证提交后 ACK 和重试返回相同结果。隔离 NATS Server 测试还验证了定时发布到双方客户端、发送已到达但数据库标记丢失后的重复投递，以及 broker 中断时保留待发布事件、恢复后补发。
 
-成员退出与发送的并发竞态、提交后丢 ACK、broker 恢复期间 Gateway 的瞬时推送、Caddy TLS/WSS、容器重启恢复及 Windows 桌面客户端操作均 NOT_RUN；本地集成测试不替代部署端到端验收。断线期间错过实时推送的客户端须通过增量同步补齐。
+提交后丢 ACK 已分别取得甲的[跨连接历史归并](https://github.com/MilkyChocolate/PlugWorldIM/issues/15#issuecomment-7721119969)和 [#87 安装版原请求重试](https://github.com/MilkyChocolate/PlugWorldIM/issues/87)证据；[六服务 #22](https://github.com/MilkyChocolate/PlugWorldIM/issues/22) 已验自动发布、NATS 断线恢复及容器停止/重建。成员退出与发送的并发竞态、broker 恢复瞬间 Gateway 推送是否丢帧仍未在本页找到独立验收记录，标为 NOT_RUN。断线期间错过实时推送的客户端须通过增量同步补齐；各项证据以其实际提交和环境为准。

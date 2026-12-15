@@ -1,8 +1,8 @@
 # 会话撤销 Outbox 最小接口
 
-已提供撤销事件模型、事务写入、单批发布逻辑和对应 Mapper。鉴权与发布已通过显式导入配置的隔离测试，鉴权测试使用仓库正式 DDL；正式入口、后台调度和 Gateway 消费仍待集成。
+已提供撤销事件模型、事务写入、单批发布逻辑和对应 Mapper。鉴权与发布通过正式 DDL 及隔离 PostgreSQL/NATS 测试；乙已将周期调度注册到生产 Core，Gateway 撤销消费已接线。丙的[六服务 #22](https://github.com/MilkyChocolate/PlugWorldIM/issues/22) 已验证自动撤销发布、NATS 断线补发和停止/重建。该跨模块证据不计作丁独立测试；[#12](https://github.com/MilkyChocolate/PlugWorldIM/issues/12) 仍需丁核对最终验收清单、main 复核和结单记录。
 
-跟踪任务为 [PW-06-A #12](https://github.com/MilkyChocolate/PlugWorldIM/issues/12)。`TransactionalSessionOutbox` 实现 `SessionOutbox` 和鉴权的 `RevocationWriter`。`OutboxConfiguration` 注册写入器和发布事务适配器，Core 已显式导入。后台周期组件 `RevocationPollingLifecycle` 由乙在生产 Transport 就绪后注册，详见 [Core 接线说明](../backend/java/OUTBOX.md)。
+跟踪任务为 [PW-06-A #12](https://github.com/MilkyChocolate/PlugWorldIM/issues/12)。`TransactionalSessionOutbox` 实现 `SessionOutbox` 和鉴权的 `RevocationWriter`。`OutboxConfiguration` 注册写入器和发布事务适配器，Core 已显式导入。乙已在生产 Transport 上注册后台周期组件 `RevocationPollingLifecycle`，详见 [Core 接线说明](../backend/java/OUTBOX.md)。
 
 ## 调用与事务
 
@@ -35,7 +35,9 @@ flush 成功后才更新 published_at；超时必须回滚标记并保留待重�
 
 无论通知是否及时送达，Core 都必须在每次业务操作核对当前会话，不能仅依靠推送撤销权限。
 
-## 乙、丙待确认项
+## 历史对接清单
+
+以下是接口设计阶段的待确认项，不能作为当前未交付状态；实际接线与六服务结果见文首和各 Issue 的验收记录。
 
 - 乙（#4、#7）：事务注入方式、未开启事务时的拒绝方式、两次写入失败如何触发外层回滚。
 - 乙（#5）：subject、JSON 字段、重复事件与旧连接清理，通知丢失时 Core 权限复查。
@@ -63,6 +65,6 @@ mvn -B -f tests/outbox/pom.xml "-Dnats.server=C:/tools/nats-server.exe" test
 
 调度测试还覆盖周期失败后补发、停止后重建连接与组件，以及独立 JVM 在发送后标记前被强制终止、随后新 JVM 从同一测试库补发。后者故意在 flush 后暂停，确保验证的是提交前崩溃窗口；重复投递属于预期。测试通过 `nats.server` 指定二进制，应使用部署版本 2.10.29 验证兼容性，不能仅沿用其他版本的结果。它仍不代表容器编排、生产 Gateway 或真实网络故障验收。
 
-## 仍需验证的集成路径
+## 验证范围与收口
 
-`OutboxAuthPostgresTest` 已使用仓库两份正式 DDL 验证退出、替换、任一事件插入失败的回滚，以及发布失败保留撤销状态和补发。此组捕获传输边界，不连接 NATS；独立 NATS 测试使用最小表和生产事务适配器。迁移执行器及生产权限未由本组测试覆盖。完成 Core 和 Gateway 接线后，仍需验证真实网络超时、进程重启恢复、重复消费幂等及后台任务关闭，不能据此判定整条生产链路已通过。
+`OutboxAuthPostgresTest` 已使用仓库两份正式 DDL 验证退出、替换、任一事件插入失败的回滚，以及发布失败保留撤销状态和补发。此组捕获传输边界，不连接 NATS；独立 NATS 测试使用最小表和生产事务适配器，均不能单独证明部署行为。生产自动发布、NATS 断线补发和停止/重建另由丙的 #22 六服务验收覆盖。丁仍须把这些跨模块证据与自己的组件测试、main 复核分开记录，核对 #12 原验收清单后收口；未见证据的重复消费故障路径不得写成已通过。

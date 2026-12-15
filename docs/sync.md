@@ -1,6 +1,6 @@
 # HTTPS 增量同步接线约定
 
-状态：#14 / #85 的 sync 1.0 契约已按丙确认的交付范围及乙确认的现行 HTTP 错误映射定稿；#85 仍是待合并候选。真实 Core 查询复用现有 HTTP、鉴权、SyncInput/SyncRequest/SyncCursor。候选 `3dce092`（基线 `06f593c`）在 Windows / Maven 3.9.9 / JDK 25.0.5（release 21）/ PostgreSQL 16.16 下相关测试 37/37 通过（同步 18、相关回归 19）；#84 已在该候选和 main `06f593c` 桌面构建上联通真实查询。这些证据不代表 `2ab7c09` 的最终回归、正式合并或安装版验收通过。
+状态：sync 1.0 契约已按丙确认的交付范围及乙确认的现行 HTTP 错误映射定稿；[#85](https://github.com/MilkyChocolate/PlugWorldIM/pull/85) 已合入 main `8d70c3a`，包含契约提交 `0991825`。真实 Core 查询复用现有 HTTP、鉴权、SyncInput/SyncRequest/SyncCursor。下文保留候选 `3dce092` 的原始测试证据及甲在该候选上的联调证据，不能据此推断 main 合并提交已复测。丁的 main 复测结果及 #14 结单证据尚待记录。
 
 两个入口均为 HTTPS POST：`/v1/sync/user` 和 `/v1/sync/conversation`。仅通过 Authorization Bearer 传递凭据，不接受 URL/query/body 凭据或查询参数。用户身份由当前有效会话取得，不能信任请求中的用户 ID。
 
@@ -60,4 +60,4 @@ JSON 解码器必须保留数值精度（BigInteger/BigDecimal 或精确整数�
 
 甲 #84 的独立证据（#85 候选 `3dce092`，桌面 main `06f593c`）：真实 Caddy HTTPS/WSS、Gateway/Core、PostgreSQL、NATS、文件 SQLite；Windows Edge 桌面构建以临时桥接替代 Tauri IPC。已验证真实用户事件及快照、断线补齐、首次 ACK 丢失后的历史归并且无需重发、101 条消息 100+1 分页与第二页故障后从 100 续读、首次入群前拒绝和入群后完整读取。两端 101 行，数据库 101 条消息及 101 条已发布关联事件，next_seq=102。与丁侧本机测试分开记录，不计为安装版验收或明确失权/自动复权验证。
 
-`2ab7c09` 补充重新入群定向测试（隔离数据库模拟离群，实际加人业务恢复成员资格）；该测试尚未运行，不计入上述 37 项。最终候选回归、CI、Swagger 接入及 Windows 安装版验收仍待完成。甲负责桌面/SDK，乙负责公共入口及 Java 验证接线，丙负责 Swagger/HTTPS 验收；#14/#85 保持阶段性状态。
+`2ab7c09` 补充重新入群定向测试（隔离数据库模拟离群，实际加人业务恢复成员资格）。[#14](https://github.com/MilkyChocolate/PlugWorldIM/issues/14) 记录丁侧最终候选累计 38/38，属于候选验证，不能与上述 `3dce092` 的 37 项相加。甲的 [#88 安装版首次入群补验](https://github.com/MilkyChocolate/PlugWorldIM/issues/88) 也基于 `2ab7c09`，未验证离群后自动复权。main `8d70c3a` 的丁侧复测、#14 收口和最终 CI 回读仍待单独记录。Swagger 接入和真实 HTTPS 文档验收由丙在 #26 跟进；Windows 安装版六场景由甲及全组跟进。

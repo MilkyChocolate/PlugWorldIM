@@ -1,6 +1,6 @@
 # 丁的 SDK 对接核对
 
-已只读核对甲的 [PR #10](https://github.com/MilkyChocolate/PlugWorldIM/pull/10) 说明和桌面/SDK 盘点，关联 [#11](https://github.com/MilkyChocolate/PlugWorldIM/issues/11)。本记录是技术对接检查，不是 GitHub 批准，不代表 SDK 已独立构建或产品验收通过。
+已只读核对甲的 [PR #10](https://github.com/MilkyChocolate/PlugWorldIM/pull/10) 说明和桌面/SDK 盘点，关联 [#11](https://github.com/MilkyChocolate/PlugWorldIM/issues/11)。下表是当时的技术对接快照，不是 GitHub 批准，也不能用早期 NOT_RUN 否定后续实测。甲的签名游标、64 位持久化和原子分页证据见 [#83](https://github.com/MilkyChocolate/PlugWorldIM/issues/83)，真实断线补齐见 [#84](https://github.com/MilkyChocolate/PlugWorldIM/issues/84)，安装版原请求重试见 [#87](https://github.com/MilkyChocolate/PlugWorldIM/issues/87)；各项测试归甲，不计作丁独立验证。丁的 #11 仍需按实际交付核对许可和必要声明。
 
 | 甲的关注点 | 丁的落实与待确认项 |
 | --- | --- |
@@ -12,4 +12,4 @@
 
 需甲确认：SDK 将用户游标视为不透明字符串，支持项目签名域；保留大序号的精度；事件白名单裁剪为好友/会话/成员；用户页与会话页分别处理进度；分页响应 requestId 必须对应本次请求。
 
-当前未发现盘点所述高层行为与丁的约定相冲突，但 PR #10 本身只有文档，不足以证明客户端实际行为。SDK 编译、桌面接线、SQLite 原子提交及端到端测试均 NOT_RUN。不能据此关闭 #11 或代替甲确认接口。
+盘点当时未发现高层行为与丁的约定相冲突；PR #10 本身只有文档，不能证明客户端实际行为。后来甲已另行提供 SDK、SQLite 原子提交与真实服务联验的分层证据，见文首 Issue；这不自动关闭 #11，也不代替丁核对其负责的输入与许可边界。

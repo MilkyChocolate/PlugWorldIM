@@ -1,6 +1,13 @@
 # 丁的集成验证清单
 
-全部用例当前 NOT_RUN。仅在隔离数据库、测试账号与可控 NATS 环境执行；不对真实数据注入故障。不提供伪成功实现来替代环境。
+本表保留原始验收用例。已有阶段性验证并非“全部 NOT_RUN”：丁的消息、撤销与同步组件测试，以及甲的客户端联验和丙的六服务验收，分别记录在 [#12](https://github.com/MilkyChocolate/PlugWorldIM/issues/12)、[#13](https://github.com/MilkyChocolate/PlugWorldIM/issues/13)、[#14](https://github.com/MilkyChocolate/PlugWorldIM/issues/14)、[#15](https://github.com/MilkyChocolate/PlugWorldIM/issues/15) 与 [#22](https://github.com/MilkyChocolate/PlugWorldIM/issues/22)。它们的提交、环境和测试数不能相加或混作同一轮。故障注入仅在隔离数据库、测试账号与可控 NATS 环境执行，不对真实数据注入。
+
+| 验证组 | 已有证据 | 尚需核对或补验 |
+| --- | --- | --- |
+| 撤销写入、发布与恢复 | #12 的正式 DDL、PostgreSQL/NATS 隔离测试；#22 的生产自动发布、NATS 断线补发和停止/重建 | 丁核对 #12 原清单及 main 复核；未见证据的重复消费故障路径标 NOT_RUN |
+| 消息事务、幂等与 WSS | #13 的真实 PostgreSQL 事务、默认 Core/Gateway WebSocket 与消息发布测试；[#87](https://github.com/MilkyChocolate/PlugWorldIM/issues/87) 的安装版发送侧丢 ACK 重试 | 丁核对 #13 最终清单；成员退出与发送竞态及 broker 恢复瞬间推送尚无本页证据 |
+| 用户及会话同步 | #14 的候选 38/38、[#84](https://github.com/MilkyChocolate/PlugWorldIM/issues/84) 的跨页与断线联验、[#88](https://github.com/MilkyChocolate/PlugWorldIM/issues/88) 的首次入群安装版补验 | main `8d70c3a` 的丁侧复测待记录；自动复权及离线撤权不属于本期验收 |
+| 丢 ACK 联合场景 | #15 的同请求重试与跨连接历史归并；#87 的安装版原请求重试 | 汇总各方实际版本和环境，main 复核后收口 #15 |
 
 | 用例 | 操作与故障点 | 必须观察的结果 |
 | --- | --- | --- |
@@ -21,4 +28,4 @@
 | 客户端原子保存 | 保存页数据后、保存进度前使本地事务失败 | 页数据和进度均回滚；重试后不重复 |
 | 重连补齐 | 离线期间产生三条消息，再重连重复拉取 | 连续补齐三条，无重复；空页 hasMore=false |
 
-每例记录本项目提交、隔离环境、实际命令、退出码、测试数及脱敏的前后数据库断言。失败路径须先验证失败确实发生，再恢复并复测。不得把计划写成通过；只有最终接口接通后才可完成 #12–#15。
+每例记录本项目提交、隔离环境、实际命令、退出码、测试数及脱敏的前后数据库断言。失败路径须先验证失败确实发生，再恢复并复测。上述分层证据不自动关闭 #12–#15；丁须逐 Issue 核对验收清单，并把缺少的实测明确标为 NOT_RUN。
