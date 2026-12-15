@@ -1,5 +1,7 @@
 # Local six-service deployment
 
+Local Swagger UI is served at `https://localhost:8443/docs/`, with Friends and Groups documents selectable from the page. All required assets are included locally; see [HTTP usage](../docs/http.md) and [resource provenance and restoration](../docs/swagger/README.md). Caddy mounts only the dedicated public UI directory and the two contract files. This static route does not certify the HTTP integration tests or Windows application acceptance.
+
 This directory configures PostgreSQL 16, NATS 2.10, a one-shot migrator, Java Core,
 Java Gateway and Caddy. Infrastructure acceptance is separate from application
 integration. The original infrastructure-only acceptance below does not certify

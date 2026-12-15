@@ -3,7 +3,7 @@
   "info": {
     "title": "PlugWorldIM Friends HTTP API",
     "version": "1.0.0",
-    "description": "Friends adapter contract. This document does not certify default Core/Gateway registration, HTTPS routing or desktop integration."
+    "description": "Friends and unique DIRECT HTTP contract. Production Core and Gateway routes are available. See /docs/ for local Swagger UI and docs/http.md for verified scope and examples."
   },
   "security": [
     {
@@ -61,7 +61,7 @@
             ]
           },
           "500": {
-            "description": "Unexpected storage or server failure. This is not a successful write or an empty friend list. No SQL, credentials or stack trace is returned."
+            "description": "Unexpected storage or server failure is never a successful write or an empty friend list. No SQL, credentials or stack trace is returned. Gateway connection failures or upstream timeouts may produce an infrastructure 500 without a canonical business error envelope or Cache-Control header. This response does not establish rollback; retry the same target under the same account."
           }
         }
       }
@@ -136,7 +136,7 @@
             ]
           },
           "500": {
-            "description": "Unexpected storage or server failure. This is not a successful write or an empty friend list. No SQL, credentials or stack trace is returned."
+            "description": "Unexpected storage or server failure is never a successful write or an empty friend list. No SQL, credentials or stack trace is returned. Gateway connection failures or upstream timeouts may produce an infrastructure 500 without a canonical business error envelope or Cache-Control header. This response does not establish rollback; retry the same target under the same account."
           },
           "404": {
             "description": "Target account does not exist.",
@@ -329,8 +329,15 @@
           "requestId": {
             "$ref": "#/components/schemas/Id"
           }
-        }
+        },
+        "description": "requestId is a fresh server tracking UUID. Friends requests carry no client operation requestId; retry the same target under the same account."
       }
     }
-  }
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "Current HTTPS deployment; same origin as Swagger UI."
+    }
+  ]
 }
