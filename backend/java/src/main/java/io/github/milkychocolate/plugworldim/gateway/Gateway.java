@@ -34,7 +34,14 @@ public final class Gateway implements WebSocketConfigurer, DisposableBean {
     private final GatewaySessionMapper sessions;
     private final Tokens tokens;
     private final HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
-    private record Binding(Tokens.Claims claims, String token) {
+    private static final class Binding {
+        private final Tokens.Claims claims;
+        private final String token;
+        // Only accessed while holding the socket monitor. Clients also deduplicate across reconnects.
+        final LinkedHashSet<String> delivered = new LinkedHashSet<>();
+        Binding(Tokens.Claims claims, String token) { this.claims = claims; this.token = token; }
+        Tokens.Claims claims() { return claims; }
+        String token() { return token; }
         @Override public String toString() { return "Binding[redacted]"; }
     }
     private final Map<WebSocketSession,Binding> bound=new ConcurrentHashMap<>();
@@ -80,6 +87,65 @@ public final class Gateway implements WebSocketConfigurer, DisposableBean {
             throw new ApiFailure(401,"AUTH_SESSION_REVOKED","Session revoked.");
         if(slot.sessionEpoch()!=claims.epoch())throw new ApiFailure(401,"AUTH_SESSION_EPOCH_STALE","Session epoch is stale.");
         if(!slot.sessionId().toString().equals(claims.sessionId()))throw new ApiFailure(401,"AUTH_TOKEN_INVALID","Session binding is invalid.");
+    }
+
+    void onMessage(byte[] data) {
+        if (bound.isEmpty()) return;
+        JsonNode event;
+        try {
+            if (data == null || data.length == 0 || data.length > 65536) throw new IllegalArgumentException();
+            event = JSON.readTree(data);
+            var content = event.path("content");
+            var seq = event.path("seq");
+            if (!event.isObject() || event.size() != 6 || !event.path("createdAt").isTextual()
+                    || !seq.isIntegralNumber() || !seq.canConvertToLong() || seq.longValue() < 1
+                    || !content.isObject() || content.size() != 2 || !"TEXT".equals(content.path("kind").textValue())
+                    || !content.path("text").isTextual()) throw new IllegalArgumentException();
+            for (String key : List.of("conversationId", "messageId", "senderId")) {
+                String id = event.path(key).asText();
+                if (!UUID.fromString(id).toString().equals(id)) throw new IllegalArgumentException();
+            }
+        } catch (IOException | IllegalArgumentException malformed) {
+            LOG.warn("Invalid message.created event");
+            return;
+        }
+        for (var entry : bound.entrySet()) {
+            try {
+                deliver(entry.getKey(), entry.getValue(), event, data);
+            } catch (InterruptedException shutdown) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (IOException | RuntimeException failure) {
+                LOG.warn("Message delivery failed ({})", failure.getClass().getSimpleName());
+            }
+        }
+    }
+
+    private void deliver(WebSocketSession socket, Binding binding, JsonNode event, byte[] data)
+            throws InterruptedException, IOException {
+        String id = event.get("messageId").textValue();
+        synchronized (socket) {
+            if (bound.get(socket) != binding || binding.delivered.contains(id)) return;
+        }
+        var request = HttpRequest.newBuilder(URI.create(config.coreUrl).resolve("/internal/messages/delivery"))
+                .timeout(Duration.ofSeconds(5)).header("Content-Type", "application/json")
+                .header("Authorization", "Bearer " + binding.token())
+                .POST(HttpRequest.BodyPublishers.ofByteArray(data)).build();
+        var reply = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+        if (reply.statusCode() == 401 || reply.statusCode() == 403) return;
+        if (reply.statusCode() != 200 || reply.body().length > 4096) throw new IOException("Core unavailable");
+        var approval = JSON.readTree(reply.body());
+        if (!id.equals(approval.path("messageId").textValue())) throw new IOException("Invalid approval");
+        // Use the stored Instant for the SDK regardless of the PostgreSQL timestamp representation.
+        var payload = ((com.fasterxml.jackson.databind.node.ObjectNode) event).deepCopy();
+        payload.put("createdAt", Instant.parse(approval.path("createdAt").asText()).toString());
+        synchronized (socket) {
+            if (bound.get(socket) != binding || !socket.isOpen() || binding.delivered.contains(id)) return;
+            validate(binding.claims());
+            send(socket, "message.created", id, payload);
+            binding.delivered.add(id);
+            if (binding.delivered.size() > 256) binding.delivered.removeFirst();
+        }
     }
 
     void onRevocation(byte[] data) {
@@ -161,7 +227,16 @@ public final class Gateway implements WebSocketConfigurer, DisposableBean {
         // A lost response may follow a committed transaction. Never convert it to a rejection.
         var reply = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
         synchronized (socket) {
-            if (bound.get(socket) == binding && socket.isOpen()) acknowledge(socket, id, input, reply);
+            if (bound.get(socket) != binding || !socket.isOpen()) return;
+            try {
+                validate(binding.claims());
+            } catch (ApiFailure stale) {
+                // Core may already have committed. A revoked binding must not receive a success or rejection.
+                bound.remove(socket, binding);
+                socket.close(CloseStatus.POLICY_VIOLATION);
+                return;
+            }
+            acknowledge(socket, id, input, reply);
         }
     }
 

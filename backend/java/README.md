@@ -2,7 +2,7 @@
 
 本模块使用 Java 21、Spring Boot 3.5.16、MyBatis Starter 3.0.5。一个可执行 JAR 提供 `gateway`、`core` 两种角色，采用标准 Maven 源码、测试和资源目录。
 
-当前实现包含角色装配、注册、登录、本人资料、用户名搜索、刷新凭据轮换和会话校验。Core 默认装配好友及群组服务，Gateway 转发好友列表、加好友、建群、加群成员和会话成员分页请求。Gateway 另提供鉴权 HTTP 转发、WebSocket 身份绑定、心跳、NATS 撤销通知及数据库轮询检查。文本消息转发及完整部署仍待联调。
+当前实现包含角色装配、注册、登录、本人资料、用户名搜索、刷新凭据轮换和会话校验。Core 默认装配好友及群组服务，Gateway 转发好友列表、加好友、建群、加群成员和会话成员分页请求。Gateway 另提供鉴权 HTTP 转发、WebSocket 身份绑定、心跳、NATS 撤销通知及数据库轮询检查。消息事务、周期发布与完整部署仍待联调。
 
 群组接口包括 `POST /v1/groups`、`POST /v1/groups/{conversationId}/members` 和 `GET /v1/conversations`。Gateway 转发 Bearer、JSON 和原始查询参数，Core 校验会话和成员资格，并按请求编号处理写入重试。字段及分页游标见 [群组 HTTP 契约](../../contracts/http/groups.openapi.json)。
 
@@ -18,7 +18,11 @@ Gateway 只接受已绑定连接的 `message.send`。按原始 UTF-8 字节限�
 
 接入事务服务时，Core 注入 `MessageHttp.Sender`。服务必须在事务内重新核验身份和成员资格，提交后返回首次保存的回执。Gateway 核对请求号、会话、消息标识、序号和时间，才返回 `committed`。已知参数、权限和冲突错误返回 `rejected`。缺少服务、提交结果未知或回执不匹配时关闭连接，不发送成功或确定失败回执，重试应沿用原请求号。
 
-当前主线尚未装配消息事务服务。发送回执和接收方 `message.created` 推送是两条独立链路。详见[消息约定](../../docs/wss.md)。
+发送回执和接收方 `message.created` 推送是两条独立链路。详见[消息约定](../../docs/wss.md)。
+
+每个 Gateway 用单独的 NATS 订阅处理 `message.created`。对每个已绑定连接，Gateway 携带该连接的访问凭据请求 Core 内部 `POST /internal/messages/delivery`。Core 核对会话、当前成员资格和已提交消息、事件的一致性，返回消息 ID 与入库时间。Gateway 在发帧前再次核验绑定，时间按 UTC 输出。该接口不对外转发，Gateway 无需新增数据库权限。
+
+同一连接仅记住最近 256 个成功投递的消息 ID。连接中断、授权服务不可用或 NATS 中断时可能漏收，客户端仍需去重并通过同步补齐。当前按连接逐个请求授权，适用于课程演示规模。NatsMessageIT 使用隔离库写入已提交的测试事件和真实代理验证接收链路，生产周期发布需另测。
 
 ## 增量同步入口
 
@@ -38,7 +42,7 @@ Core 可单独配置 `syncCursorKeyFile`，路径相对配置文件目录，内�
 powershell -NoProfile -File backend/java/verify-java.ps1
 ```
 
-脚本先运行全部 `*Test` 和 NatsRevocationIT，再使用刚构建的 JAR 做 PackagedRolesIT。任一步失败、测试跳过、关键报告缺失或 JAR 摘要变化均返回失败。成功后可收集 `backend/java/target/java-verification.json`，其中仅有制品名、SHA-256 和测试计数。Surefire 原始报告可能带有本机属性，保留在本地诊断。此命令不验证 Docker、Caddy 或桌面安装版。
+脚本先运行全部 `*Test`、NatsRevocationIT 和 NatsMessageIT，再使用刚构建的 JAR 做 PackagedRolesIT。任一步失败、测试跳过、关键报告缺失或 JAR 摘要变化均返回失败。成功后可收集 `backend/java/target/java-verification.json`，其中仅有制品名、SHA-256 和测试计数。Surefire 原始报告可能带有本机属性，保留在本地诊断。此命令不验证 Docker、Caddy 或桌面安装版。
 
 ### 分步执行
 
@@ -50,10 +54,10 @@ mvn -B -f backend/java/pom.xml clean verify
 
 自动化测试会自动启动隔离的 PostgreSQL 16.16，验证生产 Mapper、UUID/时间/JSONB 映射、并发会话、刷新轮换、回滚和最小读取权限，并运行实际 HTTP/WebSocket 请求。测试库由测试创建及关闭，不连接开发者现有数据库。第一次运行需要下载当前平台的数据库二进制；Linux 运行用户不能为 root，Docker 构建阶段已采用普通用户。
 
-普通测试使用 `db-only` Spring profile 隔离本机 NATS。要同时执行真实 NATS 联测，指定 nats-server 2.10.29 可执行文件路径并显式包含 NatsRevocationIT。
+普通测试使用 `db-only` Spring profile 隔离本机 NATS。要同时执行真实 NATS 联测，指定 nats-server 2.10.29 可执行文件路径并显式包含 NatsRevocationIT 和 NatsMessageIT。
 
 ```powershell
-mvn -B -f backend/java/pom.xml "-Dnats.server=$((Get-Command nats-server).Source)" "-Dtest=*Test,NatsRevocationIT" clean verify
+mvn -B -f backend/java/pom.xml "-Dnats.server=$((Get-Command nats-server).Source)" "-Dtest=*Test,NatsRevocationIT,NatsMessageIT" clean verify
 ```
 
 该专项启用默认装配和正式 DDL，在回环地址启动独立 NATS。暂停 Gateway 数据库定时复核后验证自动撤销通知，另测断线保留及自动补发、关闭顺序和手动单批发布。HTTP/WebSocket 测试走本机明文端口，Caddy HTTPS/WSS 需单独验证。

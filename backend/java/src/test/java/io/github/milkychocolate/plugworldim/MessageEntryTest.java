@@ -78,6 +78,10 @@ class MessageEntryTest {
                             switch (calls.incrementAndGet()) {
                                 case 1 -> throw new ApiFailure(403, "AUTHORIZATION_DENIED", "Denied");
                                 case 2 -> throw new ApiFailure(409, "MESSAGE_REQUEST_CONFLICT", "Conflict");
+                                case 4 -> {
+                                    auth.logout(bearer);
+                                    throw new ApiFailure(403, "AUTHORIZATION_DENIED", "Denied");
+                                }
                                 default -> throw new IllegalStateException("Commit unavailable");
                             }
                         };
@@ -91,6 +95,23 @@ class MessageEntryTest {
                         socket.sendText(message, true).join();
                         assertThat(listener.next()).isEqualTo("CLOSED");
                         assertThat(calls.get()).isEqualTo(3);
+                        // Force revocation while Gateway awaits Core, with neither NATS nor reconciliation.
+                        gateway.getBean(org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProcessor.class)
+                                .getScheduledTasks().forEach(org.springframework.scheduling.config.ScheduledTask::cancel);
+                        var stale = new AuthPostgresTest.Listener();
+                        var pending = http.newWebSocketBuilder().buildAsync(uri, stale).join();
+                        try {
+                            pending.sendText(bind, true).join();
+                            assertThat(stale.next()).contains("auth.ack");
+                            pending.sendText(message, true).join();
+                            assertThat(stale.next()).isEqualTo("CLOSED");
+                            var direct = HttpRequest.newBuilder(internal, (name, value) -> true)
+                                    .uri(URI.create(config.get("coreUrl") + "/internal/messages/send")).build();
+                            assertThat(http.send(direct, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(401);
+                            assertThat(calls.get()).isEqualTo(4);
+                        } finally {
+                            pending.abort();
+                        }
                         assertThat(db.queryForObject("SELECT count(*) FROM messages", Integer.class)).isZero();
                     } finally {
                         socket.abort();
