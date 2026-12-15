@@ -26,7 +26,8 @@ final class SyncPages {
             UUID member = "membership.changed".equals(row.kind()) ? uuid(row.memberId()) : null;
             // The 1.0 SDK rejects extra keys. Until the access-loss contract is agreed,
             // fail closed rather than send a misleading success or advance past this event.
-            if (!row.accessible()) throw new IllegalStateException("Sync event access unavailable");
+            if (!row.subjectExists()) throw corrupt();
+            if (!row.accessible()) throw new AccessUnavailable();
             if (result.size() == limit) continue; // Validate lookahead, but never return its cursor.
             Map<String,Object> item = new LinkedHashMap<>();
             item.put("eventId", event);
@@ -80,6 +81,12 @@ final class SyncPages {
         if (text == null || !text.matches("[1-9][0-9]{0,18}")) throw corrupt();
         try { return Long.parseLong(text); }
         catch (NumberFormatException malformed) { throw corrupt(); }
+    }
+
+    // Internal diagnostic only: the 1.0 HTTP contract still returns a generic 500.
+    // No subject ID, membership data or cursor is exposed by this exception.
+    static final class AccessUnavailable extends IllegalStateException {
+        AccessUnavailable() { super("Sync event access unavailable"); }
     }
 
     private static IllegalStateException corrupt() { return new IllegalStateException("Persisted sync page is inconsistent"); }

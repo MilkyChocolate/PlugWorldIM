@@ -166,7 +166,10 @@ class SyncPostgresTest {
         }
     }
     private void awaitReaderLock(int writerPid) {
-        await().atMost(Duration.ofSeconds(5)).until(()->Boolean.TRUE.equals(db.queryForObject("""
+        // Use a separate, non-transaction-bound connection; pg_stat_activity snapshots
+        // inside the writer transaction can be stale.
+        var monitor=new JdbcTemplate(pg.getPostgresDatabase());
+        await().atMost(Duration.ofSeconds(5)).until(()->Boolean.TRUE.equals(monitor.queryForObject("""
                 SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
                   AND wait_event_type='Lock' AND query ILIKE '%FROM users WHERE%FOR UPDATE%'
                   AND ?=ANY(pg_blocking_pids(pid)))
@@ -229,6 +232,127 @@ class SyncPostgresTest {
         assertThat(row(page.events(),1).get("kind")).isEqualTo("conversation.changed");
         assertThat(page.hasMore()).isFalse();
     }
+    @Test void missingConversationIsNotClassifiedAsKnownAccessUnavailable() throws Exception {
+        var f=fixture();
+        long position=insert(f.user(),"conversation.changed",event("conversation.changed",UUID.randomUUID(),null));
+        assertThatThrownBy(()->user(f,"0",1)).isExactlyInstanceOf(IllegalStateException.class)
+                .hasMessage("Persisted sync page is inconsistent");
+        db.update("UPDATE user_sync_events SET payload=CAST(? AS jsonb) WHERE cursor_id=?",
+                event("conversation.changed",f.conversation(),null),position);
+        db.update("UPDATE conversation_members SET left_at=now() WHERE user_id=? AND conversation_id=?",
+                f.user(),f.conversation());
+        assertThatThrownBy(()->user(f,"0",1)).isInstanceOf(IllegalStateException.class)
+                .hasMessage("Sync event access unavailable");
+        db.update("UPDATE conversation_members SET left_at=NULL WHERE user_id=? AND conversation_id=?",
+                f.user(),f.conversation());
+        assertThat(user(f,"0",1).nextCursor()).isEqualTo(cursors.encode(f.user(),position));
+    }
+
+    @Test void actualGroupWriterWaitsForCommitAndPreservesMemberProjection() throws Exception {
+        var f=fixture();
+        UUID third=auth.register("charlie","c-secure-test-password","Charlie").userId();
+        String thirdToken=token("charlie","c-secure-test-password");
+        var social=context.getBean(Social.class);
+        social.add(f.token(),f.other());
+        social.add(f.token(),third);
+        String ownerStart=user(f,"0",100).nextCursor();
+        var groups=context.getBean(Groups.class);
+        UUID group=groups.create(f.token(),UUID.randomUUID(),List.of(f.other())).conversationId();
+        var owner=new Fixture(f.user(),f.other(),group,f.token(),f.otherToken());
+        var bob=new Fixture(f.other(),f.user(),group,f.otherToken(),f.token());
+        var charlie=new Fixture(third,f.user(),group,thirdToken,f.token());
+        var members=new HashSet<UUID>();
+        String next=ownerStart;
+        for(int i=0;i<3;i++) {
+            var page=user(owner,next,1);
+            assertThat(page.events()).hasSize(1);
+            var item=row(page.events(),0);
+            assertThat(item.get("subjectId")).isEqualTo(group);
+            assertThat(item.get("revision")).isEqualTo(1L);
+            if(i==0) assertThat(item.get("kind")).isEqualTo("conversation.changed");
+            else {
+                assertThat(item.get("kind")).isEqualTo("membership.changed");
+                assertThat(members.add((UUID)item.get("userId"))).isTrue();
+            }
+            assertThat(page.hasMore()).isEqualTo(i<2);
+            next=page.nextCursor();
+        }
+        assertThat(members).containsExactlyInAnyOrder(f.user(),f.other());
+        assertThatThrownBy(()->conversation(charlie,thirdToken,0,1))
+                .isInstanceOf(ApiFailure.class).extracting("code").isEqualTo("AUTHORIZATION_DENIED");
+        assertThat(groups.snapshot(thirdToken,UUID.randomUUID(),100,null,null).items())
+                .noneMatch(r->group.equals(r.conversationId()));
+
+        String bobStart=user(bob,"0",100).nextCursor();
+        String thirdStart=user(charlie,"0",100).nextCursor();
+        var tx=context.getBean(org.springframework.transaction.support.TransactionTemplate.class);
+        try(var pool=Executors.newVirtualThreadPerTaskExecutor()) {
+            // Run the real group writer in a held outer transaction. The reader must
+            // wait for Bob's user lock and see both newly committed events afterwards.
+            var future=tx.execute(status->{
+                int pid=db.queryForObject("SELECT pg_backend_pid()",Integer.class);
+                assertThat(groups.add(f.token(),group,UUID.randomUUID(),List.of(third)).addedMemberUserIds())
+                        .containsExactly(third);
+                var read=pool.submit(()->user(bob,bobStart,1));
+                awaitReaderLock(pid);
+                assertThat(read.isDone()).isFalse();
+                return read;
+            });
+            var first=Objects.requireNonNull(future).get(10,TimeUnit.SECONDS);
+            assertThat(first.hasMore()).isTrue();
+            assertThat(row(first.events(),0).get("kind")).isEqualTo("conversation.changed");
+            assertThat(row(first.events(),0).get("revision")).isEqualTo(2L);
+            var second=user(bob,first.nextCursor(),1);
+            assertThat(second.hasMore()).isFalse();
+            assertThat(row(second.events(),0).get("kind")).isEqualTo("membership.changed");
+            assertThat(row(second.events(),0).get("userId")).isEqualTo(third);
+            assertThat(row(second.events(),0).get("revision")).isEqualTo(1L);
+        }
+        var joined=user(charlie,thirdStart,100);
+        assertThat(joined.events()).hasSize(2);
+        assertThat(row(joined.events(),1).get("userId")).isEqualTo(third);
+        assertThat(groups.snapshot(thirdToken,UUID.randomUUID(),100,null,null).items().stream()
+                .filter(r->group.equals(r.conversationId())).map(r->r.userId()).toList())
+                .containsExactlyInAnyOrder(f.user(),f.other(),third);
+
+        // A synthetic leave is isolated fixture state, not a product leave API.
+        // It demonstrates the current fail-closed boundary, not the future tombstone protocol.
+        db.update("UPDATE conversation_members SET left_at=now(),revision=revision+1 WHERE conversation_id=? AND user_id=?",
+                group,third);
+        assertThat(groups.snapshot(thirdToken,UUID.randomUUID(),100,null,null).items())
+                .noneMatch(r->group.equals(r.conversationId()));
+        assertThatThrownBy(()->user(charlie,thirdStart,1)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(()->conversation(charlie,thirdToken,0,1))
+                .isInstanceOf(ApiFailure.class).extracting("code").isEqualTo("AUTHORIZATION_DENIED");
+        groups.add(f.token(),group,UUID.randomUUID(),List.of(third));
+        var restored=user(charlie,thirdStart,100);
+        assertThat(restored.events()).hasSize(4);
+        assertThat(row(restored.events(),3).get("userId")).isEqualTo(third);
+        assertThat(row(restored.events(),3).get("revision")).isEqualTo(3L);
+        assertThat(conversation(charlie,thirdToken,0,1).messages()).isEmpty();
+    }
+
+    @Test void committedMessageCanBeRecoveredByHistoryWithoutResending() throws Exception {
+        var f=fixture();
+        UUID request=UUID.randomUUID();
+        var original=messages.send(f.token(),new Messages.SendRequest(request,f.conversation(),"lost ack"));
+        // Treat the first result as lost; reconnect/authenticate afresh and read history,
+        // without calling send a second time. This is the server half of #15 only.
+        String replacement=token("alice","a-secure-test-password");
+        var page=conversation(f,replacement,0,1);
+        assertThat(page.messages()).hasSize(1);
+        var recovered=row(page.messages(),0);
+        assertThat(recovered.get("requestId")).isEqualTo(request);
+        assertThat(recovered.get("messageId")).isEqualTo(original.messageId());
+        assertThat(recovered.get("seq")).isEqualTo(original.seq());
+        assertThat(recovered.get("createdAt")).isEqualTo(original.createdAt().toString());
+        assertThat(db.queryForObject("SELECT count(*) FROM messages WHERE conversation_id=? AND request_id=?",
+                Long.class,f.conversation(),request)).isEqualTo(1L);
+        assertThat(db.queryForObject("SELECT count(*) FROM outbox_events WHERE aggregate_id=? AND event_type='message.created'",
+                Long.class,original.messageId())).isEqualTo(1L);
+        assertThat(conversation(f,replacement,original.seq(),1).messages()).isEmpty();
+    }
+
     @Test void revokedSessionIsRejected() throws Exception {
         var f=fixture(); auth.logout(f.token());
         assertThatThrownBy(()->user(f,"0",1)).isInstanceOf(ApiFailure.class);

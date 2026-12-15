@@ -11,7 +11,7 @@ class SyncPagesTest {
     final SyncCursor cursors = new SyncCursor(new byte[]{1,2,3});
     SyncRows.Event event(long position, String memberId, boolean access) {
         return new SyncRows.Event(position,"membership.changed","membership.changed",UUID.randomUUID().toString(),
-                subject.toString(),"9223372036854775807",memberId,access);
+                subject.toString(),"9223372036854775807",memberId,true,access);
     }
     SyncRows.Message message(long seq) {
         return new SyncRows.Message(subject,seq,UUID.randomUUID(),user,UUID.randomUUID(),Instant.EPOCH,"TEXT","hello");
@@ -29,6 +29,18 @@ class SyncPagesTest {
         for(var bad : List.of(event(2,null,true),event(2,"bad",true),event(2,member.toString(),false),good))
             assertThatThrownBy(()->SyncPages.user(user,cursors,request,0,List.of(good,bad)))
                     .isInstanceOf(IllegalStateException.class);
+    }
+    @Test void unavailableAccessIsNotAStorageFailureOrAPublicTombstone() {
+        var request = new SyncRequest.User(UUID.randomUUID(),"0",1);
+        var denied = event(1,member.toString(),false);
+        assertThatThrownBy(()->SyncPages.user(user,cursors,request,0,List.of(denied)))
+                .isExactlyInstanceOf(SyncPages.AccessUnavailable.class);
+        var missing = new SyncRows.Event(1,denied.kind(),denied.payloadKind(),denied.eventId(),
+                denied.subjectId(),denied.revision(),denied.memberId(),false,false);
+        assertThatThrownBy(()->SyncPages.user(user,cursors,request,0,List.of(missing)))
+                .isExactlyInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(()->SyncPages.user(user,cursors,request,0,List.of(event(1,"bad",false))))
+                .isExactlyInstanceOf(IllegalStateException.class);
     }
     @Test void historyChecksHeadAndOriginalRequestId() {
         var request = new SyncRequest.Conversation(UUID.randomUUID(),subject,0,1);
