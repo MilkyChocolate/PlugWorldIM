@@ -1,8 +1,27 @@
-# 好友、私聊与群 HTTP 用法
+# 鉴权、好友、私聊与群 HTTP 用法
 
-默认入口 `https://localhost:8443`；使用当前部署的 Caddy CA 验证 TLS，见[部署说明](../deploy/README.md)。[Swagger UI](swagger/README.md) 位于 `/docs/`，可切换[好友契约](../contracts/http/friends.openapi.json)和[群/成员契约](../contracts/http/groups.openapi.json)。选择当前 HTTPS 同源服务器，临时测试端口无需改契约。
+默认入口 `https://localhost:8443`；使用当前部署的 Caddy CA 验证 TLS，见[部署说明](../deploy/README.md)。[Swagger UI](swagger/README.md) 位于 `/docs/`，可切换[鉴权契约](../contracts/http/auth.openapi.json)、[好友契约](../contracts/http/friends.openapi.json)和[群/成员契约](../contracts/http/groups.openapi.json)。选择当前 HTTPS 同源服务器，临时测试端口无需改契约。
 
-先经 `POST /v1/auth/register` 注册三个测试账号 A、B、C；字段为 username、password、displayName。经 `POST /v1/auth/login` 登录，字段为 username、password、clientType=`DESKTOP`、deviceId、protocolVersion=`1`、clientVersion。保存响应 tokens.accessToken 和 user.userId；同账号同客户端类型重新登录会替换旧会话。业务请求用 `Authorization: Bearer <accessToken>`，不得把凭据放入 URL、示例文件或日志。鉴权入口由乙维护，这些提示不替代正式鉴权契约。
+先经 `POST /v1/auth/register` 注册三个独立测试账号 A、B、C；字段为 username、password、displayName，201 返回 user，不自动登录。经 `POST /v1/auth/login` 登录，字段为 username、password、clientType=`DESKTOP`、deviceId、protocolVersion=`1`、clientVersion。保存登录响应 tokens.accessToken 和 session.userId；登录响应没有 user。业务请求用 `Authorization: Bearer <accessToken>`，不得把凭据放入 URL、示例文件或日志。鉴权实现由乙维护，本轮契约据当前实现整理，乙已在 PR #80 完成源码与契约静态对照，确认六项接口及错误边界一致。
+
+## 鉴权与用户资料
+
+| 操作 | 输入与成功结果 | 重复、失败与凭据边界 |
+| --- | --- | --- |
+| POST /v1/auth/register | username 3–64 个 ASCII 字符，首位字母/数字，其后可含 `._-`；password 12–256、displayName 1–128 个 Unicode 码点；201 user | username 不区分大小写并存为小写，重复或大小写变体 409 USERNAME_ALREADY_EXISTS；不支持操作 requestId |
+| POST /v1/auth/login | 上述登录字段；deviceId 1–256、clientVersion 1–64 码点；200 session、tokens、replacedExistingSession | 密码错误 401 AUTH_INVALID_CREDENTIALS；每次成功创建新 session、递增 epoch，替换旧 ACTIVE 会话，旧 access 变 stale、旧 refresh 撤销；不是幂等重放 |
+| POST /v1/auth/refresh/native | refreshToken 1–8192 码点及同一 clientType/deviceId/clientVersion/protocolVersion；200 同样响应形状 | 无需 Bearer；deviceId 不符 401 AUTH_CLIENT_TYPE_MISMATCH 且不消费凭据。成功轮换 refresh，旧值重放 401 AUTH_REFRESH_REVOKED；sessionId/epoch 不变，旧的未过期 access 继续有效，同秒新 access 也可能相同 |
+| POST /v1/auth/logout | 当前 Bearer；204 无 body | 事务提交撤销后成功；重复退出 401 AUTH_SESSION_REVOKED；旧 refresh 不能续期；不把无效凭据当退出成功 |
+| GET /v1/users/me | 当前 Bearer；200 user | 只含 userId、username、displayName，不含密码哈希或 refresh |
+| GET /v1/users/search?username=… | 当前 Bearer；唯一必需 username，格式同注册；200 users | 不区分大小写的精确匹配，0 或 1 项，可能是自己；不做前缀/模糊查询。重复/未知参数 400，先验 query 再验 Bearer |
+
+注册、登录、刷新仅接受规定 JSON 字段，拒绝重复键、尾随 JSON 和非 JSON Content-Type；可带 Content-Type 参数。不 trim 密码、displayName、deviceId 或 clientVersion。clientType 只能为 DESKTOP，protocolVersion 为字符串且取值不是 `1` 时返回 426 PROTOCOL_VERSION_UNSUPPORTED（非字符串等结构错误先返回 400）。这三个入口目前不校验 query；me/logout 也不拒绝附加 query/body，不应在文档中虚构严格拒绝规则。
+
+鉴权规范成功及 ApiFailure 拒绝带 no-store；拒绝的 requestId 每次都是新服务端跟踪 UUID，成功无 requestId，不能据此构造幂等重试。超出 65536 原始字节的请求由 Gateway 先返回空 413；重复 Authorization/Content-Type 头也可在 Gateway 提前得到非规范 400，均不能保证 CoreAuth 错误结构或 no-store。缺失/格式不符 Bearer 为 AUTH_REQUIRED，无效、过期、已撤销及被替换的 access 分别可能为 AUTH_TOKEN_INVALID、AUTH_TOKEN_EXPIRED、AUTH_SESSION_REVOKED、AUTH_SESSION_EPOCH_STALE。
+
+tokens 中两个 ExpiresInSeconds 来自部署配置（默认 access 900 秒、refresh 2592000 秒），不在客户端写死。refreshToken 应进入操作系统安全存储，不能放 localStorage 或 URL。登录、轮换或退出收到超时/5xx 时无法确认是否已提交；不可假定旧 refresh 仍可用或盲目将旧凭据重试成功当作保障。基础设施失败不保证规范 JSON、requestId 或 no-store，不能当作空搜索或成功鉴权。
+
+## 好友与群
 
 | 操作 | 输入与成功结果 | 重试与拒绝 |
 | --- | --- | --- |
@@ -39,7 +58,7 @@ Content-Type: application/json
 
 A 先加 B、C 为好友，只邀请 B 建群。此时 C 的 GET /v1/conversations?requestId={uuid} 不包含该群；C 向该群 POST 加人返回 403 AUTHORIZATION_DENIED，不写任何成员或操作回执。A 用新的 requestId 邀请 C，成功后 C 的可见快照包含 A/B/C，可见非好友的最小公开资料。消息历史、WSS 与 Sync 由相应模块实测，不能用成员接口成功代替消息权限验收。
 
-统一真实验收：`powershell -NoProfile -File scripts/verify-social-groups-http.ps1`。需要 Docker Desktop Linux 引擎、Python 3.10+、jsonschema 及 websockets；唯一临时项目、随机端口和临时凭据，核验 CA 后通过 HTTPS 请求，结束清理自有容器/卷/网络。初始交付时本入口及浏览器切换尚未运行（NOT_RUN），实际候选与结果见 [#26](https://github.com/MilkyChocolate/PlugWorldIM/issues/26)。并发事务与回滚的模块测试由 #23/#24/#25 的实际提交/证据追踪，本入口不冒充它们的重跑。
+统一真实验收：`powershell -NoProfile -File scripts/verify-social-groups-http.ps1`。需要 Docker Desktop Linux 引擎、Python 3.10+、jsonschema 及 websockets；唯一临时项目、随机端口和临时凭据，核验 CA 后通过 HTTPS 请求，结束清理自有容器/卷/网络。主代理从候选 e96d4af 的干净 Git 归档运行：5 项静态、8 项 HTTPS 全部通过，退出 0；覆盖注册/精确搜索/刷新重放/登录替换/退出、校验拒绝及好友群回归。另在独立 HTTPS 部署用 Edge 切换三份文档，并通过 Swagger Try it out 调用 GET /v1/users/me 得到 200。详情见 [PR #80](https://github.com/MilkyChocolate/PlugWorldIM/pull/80)。这不替代同步、Windows 安装版或其他模块并发事务专项验收；乙的契约静态复核已通过，未重复运行本轮 HTTPS/浏览器验收。
 
 ## English demonstration
 
@@ -52,7 +71,7 @@ A 先加 B、C 为好友，只邀请 B 建群。此时 C 的 GET /v1/conversatio
 | 加人与成员快照 | [PR #49](https://github.com/MilkyChocolate/PlugWorldIM/pull/49)，候选完整 Java 231 项，main16a32bc 成员专项 46 项通过 |
 
 1. Start the six services, verify the local CA fingerprint and open /docs/.
-2. Select Friends. Authorize A and add B and C; retry adding B and show the same DIRECT conversation.
+2. Select Authentication. Register and log in with disposable accounts; use session.userId and tokens.accessToken. Rotate a refresh token once, show replay rejection, and explain why an old unexpired access token still works. Select Friends, authorize A and add B and C; retry adding B and show the same DIRECT conversation.
 3. Select Groups and authorize A again. Create a group with B and retain the operation request ID.
 4. Repeat the request; show the original result. Change the targets under the same ID; show HTTP 409.
 5. Before inviting C, use C's token to show HTTP 403 for member changes and absence from the snapshot.

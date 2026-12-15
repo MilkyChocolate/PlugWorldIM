@@ -21,6 +21,13 @@ https://localhost {
         header Cache-Control no-store
         file_server
     }
+    handle /openapi/auth.openapi.json {
+        root * /srv/contracts
+        rewrite * /auth.openapi.json
+        header Content-Type application/json
+        header Cache-Control no-store
+        file_server
+    }
     handle /openapi/friends.openapi.json {
         root * /srv/contracts
         rewrite * /friends.openapi.json
