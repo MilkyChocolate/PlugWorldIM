@@ -2,6 +2,26 @@
 
 2026-12-12 初检，2026-12-15 更新 · 甲（nilesthump） · [总任务 #9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) · 丁已[核对 SDK 盘点](ding-sdk-review.md)。
 
+## PW-04 Windows 安装版验收 · 2026-12-15
+
+甲在 [#72](https://github.com/MilkyChocolate/PlugWorldIM/issues/72) 验收 `a49cc52` 打包的 NSIS 0.1.0 x64。复测基线 `6f4e1a0` 的 `clients` 与 `scripts` 相同。Windows x64 10.0.26200、WebView2 158.0.4370.61。使用测试目录和当前用户安装模式，先核对没有同名进程、历史安装、快捷方式、启动项或应用数据。未改系统信任、通知设置或服务端。
+
+| 操作 | 观察结果 |
+| --- | --- |
+| 安装与启动 | `PlugWorldIM_0.1.0_x64-setup.exe /S /D=<临时空目录>` 退出 0。卸载项和桌面、开始菜单快捷方式都指向测试安装目录。启动后通过 Windows UI Automation 看到本地登录页。最大化出现还原按钮，点击后恢复。 |
+| 离线夹具 | 本地 8443 无监听。只写随机账号指针且缺少续期值时，界面显示会话已过期。改用临时随机账号、会话及无效测试值，进入离线工作区。每次使用前确认槽位为空，结束后确认测试项已移除。 |
+| 主题和语言 | 从冰蓝切换暖橙，再切日语和简体中文，设置页标题随之切换。`language.txt` 依次为 `ja-JP` 和 `zh-CN`，`appearance.json` 仍为 `["warm",16,1.0]`。 |
+| 系统通知 | 点一次 Test notification。按应用 ID 查询 Windows 通知历史，匹配预期英文正文的通知从 0 条变为 1 条。横幅是否可见未核实。 |
+| 快捷键和托盘 | 设置页显示已注册。关闭窗口后进程仍在且窗口隐藏，Ctrl+Shift+Space 让同一窗口可见并置前。再关闭后调用托盘图标，窗口再次可见。 |
+| 重启和快捷键冲突 | 第一次从托盘退出。临时占用相同组合键后重启，中文登录页正常出现，离线设置仍显示暖橙，并明确提示全局快捷键不可用。释放临时注册，托盘菜单的隐藏、打开、退出均生效，进程退出 0。 |
+| 静默卸载 | `uninstall.exe /S` 退出 0，安装目录、程序、卸载项和两处快捷方式均消失。默认保留安装路径记录、偏好、三个测试账号库和 WebView2 缓存。按创建时间、专用路径和文件清单核验后单独清理这些测试残留，复查均已移除。 |
+
+首次按整文件比较时，已安装 EXE 与 release 目录 EXE 的 SHA-256 不同。对两个 15,351,296 字节的文件逐字节比较，唯一差异为偏移 `0xb81a62` 起的 3 字节，Tauri 的 `__TAURI_BUNDLE_TYPE_VAR_UNK` 变为 NSIS 对应的 `NSS`。本次验收的安装包 SHA-256 为 `5154E06076ABECD8172250FA9AC582AA52C79F26935C583F039700A2B67DFF82`，已安装主程序为 `F02BBB741800DEAF21F28EFD2A109E0DD9FF58A1FAA6759C92DBBC752C949501`。
+
+另在 `6f4e1a0` 干净副本执行 `./scripts/verify-client.ps1`，Node 22.24.0、npm 10.9.9、Rust 1.100.1，退出 0。SDK 42、桌面 51、Rust 6，合计 99 项通过。Rust 覆盖 Windows 凭据管理器独立测试槽位轮换及清除、传输限制、外观与语言文件、SQLite 分库和失败回滚。常规运行暂跳过的 `sdk_transactions` 使用 SDK 生成的真实批次单独运行通过，已计入 6 项。
+
+本轮使用的是安装后的窗口与系统接口。真实服务登录、通知被系统拒绝时的表现、[六项端到端场景](acceptance.md)在本轮安装版测试中为 NOT_RUN。
+
 ## PW-08 同一连接上的迟到回执 · 2026-12-15
 
 [甲的 #68](https://github.com/MilkyChocolate/PlugWorldIM/issues/68) 接续 [#15 丢回执后重试验证](https://github.com/MilkyChocolate/PlugWorldIM/issues/15#issuecomment-7719471061)。发送者也会收到自己的消息推送。推送外层 ID 是服务端消息 ID，无法据此判断它对应哪一次本地发送。超时后仍保留原连接已写出的会话和请求 ID，收到匹配的成功回执时由 SQLite 事务核对身份、正文和序号，再归并记录。断开连接时清除这些标识，未确认的记录仍可用原请求重试。
