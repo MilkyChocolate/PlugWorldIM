@@ -70,6 +70,14 @@ Swagger 增加固定的鉴权文档选项、精确 Caddy 路由及单文件只�
 
 最终只补本阶段实测记录与索引，运行输入仍是 e96d4af；最终 head 的 CI 与自查在 PR 回读。root 已复核授权、状态码、输入/输出及静态目录隔离，属于 GPT 辅助作者自查。已在 PR 给乙实际契约链接和核对项，尚未收到确认，保持 Draft；未合并/main 复测，#26/#18 不关闭。同步正式文档与失权/历史边界仍按 #14 追踪。
 
+### 契约回执与主线同步
+
+乙已在 [PR #80 的回复](https://github.com/MilkyChocolate/PlugWorldIM/pull/80#issuecomment-7728956902)逐项对照 a1ef056 的 CoreAuth/AuthService 与六项 OpenAPI，确认字段、状态、错误及凭据边界一致，无需修改契约；乙明确只做静态复核，没有重复执行 HTTPS 或浏览器测试。不将此回复称为独立验收或作者正式批准。前文“乙待回执”为当时历史状态，本项现已解除。
+
+随后 main 合入甲 [PR #82](https://github.com/MilkyChocolate/PlugWorldIM/pull/82)，到达 6931740：仅修改桌面 workspace.ts、群测试及甲的桌面记录。root 将本个人分支无冲突 rebase；三项原提交的 range-diff 全部等价，Java、contracts/http、deploy、Swagger页面、tests/http及统一验收脚本与原已测版本逐文件差异为空。没有更改他人文档或桌面实现。rebase后静态5/5 PASS（0.065秒）、Bootstrap283路径通过；本轮未重跑Docker HTTPS或浏览器，沿用相同运行输入的e96d4af实测，不把旧提交CI写成新提交已通过。最后仅更新乙回执与本记录，重写后的最终head CI在PR单独回读。
+
+负责人要求集中交接丁的剩余工作，root已在 [#14具体评论](https://github.com/MilkyChocolate/PlugWorldIM/issues/14#issuecomment-7729042133) @丁，明确先回复失权正式事件形状、首次/重新入群历史可读范围，后续交生产查询、稳定前缀并发证据与正式同步OpenAPI；甲、丙已有答复不再笼统记为等待初步方案。没有接管丁的实现或修改同步协议。
+
 ## 交付
 
 提交与 Draft PR 由主代理补充到 #26；尚未合并，#26 未完成。用法与英文演示见 [HTTP 文档](../../http.md)。后续补实际命令、退出码、测试数、失败及复测；私密配置、证书、原始日志不作为公开证据上传。

@@ -2,7 +2,7 @@
 
 默认入口 `https://localhost:8443`；使用当前部署的 Caddy CA 验证 TLS，见[部署说明](../deploy/README.md)。[Swagger UI](swagger/README.md) 位于 `/docs/`，可切换[鉴权契约](../contracts/http/auth.openapi.json)、[好友契约](../contracts/http/friends.openapi.json)和[群/成员契约](../contracts/http/groups.openapi.json)。选择当前 HTTPS 同源服务器，临时测试端口无需改契约。
 
-先经 `POST /v1/auth/register` 注册三个独立测试账号 A、B、C；字段为 username、password、displayName，201 返回 user，不自动登录。经 `POST /v1/auth/login` 登录，字段为 username、password、clientType=`DESKTOP`、deviceId、protocolVersion=`1`、clientVersion。保存登录响应 tokens.accessToken 和 session.userId；登录响应没有 user。业务请求用 `Authorization: Bearer <accessToken>`，不得把凭据放入 URL、示例文件或日志。鉴权实现由乙维护，本轮契约据当前实现整理，乙复核尚待回执。
+先经 `POST /v1/auth/register` 注册三个独立测试账号 A、B、C；字段为 username、password、displayName，201 返回 user，不自动登录。经 `POST /v1/auth/login` 登录，字段为 username、password、clientType=`DESKTOP`、deviceId、protocolVersion=`1`、clientVersion。保存登录响应 tokens.accessToken 和 session.userId；登录响应没有 user。业务请求用 `Authorization: Bearer <accessToken>`，不得把凭据放入 URL、示例文件或日志。鉴权实现由乙维护，本轮契约据当前实现整理，乙已在 PR #80 完成源码与契约静态对照，确认六项接口及错误边界一致。
 
 ## 鉴权与用户资料
 
@@ -58,7 +58,7 @@ Content-Type: application/json
 
 A 先加 B、C 为好友，只邀请 B 建群。此时 C 的 GET /v1/conversations?requestId={uuid} 不包含该群；C 向该群 POST 加人返回 403 AUTHORIZATION_DENIED，不写任何成员或操作回执。A 用新的 requestId 邀请 C，成功后 C 的可见快照包含 A/B/C，可见非好友的最小公开资料。消息历史、WSS 与 Sync 由相应模块实测，不能用成员接口成功代替消息权限验收。
 
-统一真实验收：`powershell -NoProfile -File scripts/verify-social-groups-http.ps1`。需要 Docker Desktop Linux 引擎、Python 3.10+、jsonschema 及 websockets；唯一临时项目、随机端口和临时凭据，核验 CA 后通过 HTTPS 请求，结束清理自有容器/卷/网络。主代理从候选 e96d4af 的干净 Git 归档运行：5 项静态、8 项 HTTPS 全部通过，退出 0；覆盖注册/精确搜索/刷新重放/登录替换/退出、校验拒绝及好友群回归。另在独立 HTTPS 部署用 Edge 切换三份文档，并通过 Swagger Try it out 调用 GET /v1/users/me 得到 200。详情见 [PR #80](https://github.com/MilkyChocolate/PlugWorldIM/pull/80)。这不替代同步、Windows 安装版或其他模块并发事务专项验收；乙的契约复核仍待回执。
+统一真实验收：`powershell -NoProfile -File scripts/verify-social-groups-http.ps1`。需要 Docker Desktop Linux 引擎、Python 3.10+、jsonschema 及 websockets；唯一临时项目、随机端口和临时凭据，核验 CA 后通过 HTTPS 请求，结束清理自有容器/卷/网络。主代理从候选 e96d4af 的干净 Git 归档运行：5 项静态、8 项 HTTPS 全部通过，退出 0；覆盖注册/精确搜索/刷新重放/登录替换/退出、校验拒绝及好友群回归。另在独立 HTTPS 部署用 Edge 切换三份文档，并通过 Swagger Try it out 调用 GET /v1/users/me 得到 200。详情见 [PR #80](https://github.com/MilkyChocolate/PlugWorldIM/pull/80)。这不替代同步、Windows 安装版或其他模块并发事务专项验收；乙的契约静态复核已通过，未重复运行本轮 HTTPS/浏览器验收。
 
 ## English demonstration
 
