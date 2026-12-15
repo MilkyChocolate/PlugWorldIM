@@ -58,7 +58,7 @@ Content-Type: application/json
 
 A 先加 B、C 为好友，只邀请 B 建群。此时 C 的 GET /v1/conversations?requestId={uuid} 不包含该群；C 向该群 POST 加人返回 403 AUTHORIZATION_DENIED，不写任何成员或操作回执。A 用新的 requestId 邀请 C，成功后 C 的可见快照包含 A/B/C，可见非好友的最小公开资料。消息历史、WSS 与 Sync 由相应模块实测，不能用成员接口成功代替消息权限验收。
 
-统一真实验收：`powershell -NoProfile -File scripts/verify-social-groups-http.ps1`。需要 Docker Desktop Linux 引擎、Python 3.10+、jsonschema 及 websockets；唯一临时项目、随机端口和临时凭据，核验 CA 后通过 HTTPS 请求，结束清理自有容器/卷/网络。当前入口包含 5 项静态检查、8 项 HTTPS 测试（含注册/精确搜索/刷新重放/登录替换/退出和校验拒绝）；新鉴权 HTTPS 项尚 NOT_RUN，实际候选结果见 [#26](https://github.com/MilkyChocolate/PlugWorldIM/issues/26)。先前好友/群六项通过不能替代新增鉴权测试；并发事务与回滚模块测试也不冒充本次重跑。
+统一真实验收：`powershell -NoProfile -File scripts/verify-social-groups-http.ps1`。需要 Docker Desktop Linux 引擎、Python 3.10+、jsonschema 及 websockets；唯一临时项目、随机端口和临时凭据，核验 CA 后通过 HTTPS 请求，结束清理自有容器/卷/网络。主代理从候选 e96d4af 的干净 Git 归档运行：5 项静态、8 项 HTTPS 全部通过，退出 0；覆盖注册/精确搜索/刷新重放/登录替换/退出、校验拒绝及好友群回归。另在独立 HTTPS 部署用 Edge 切换三份文档，并通过 Swagger Try it out 调用 GET /v1/users/me 得到 200。详情见 [PR #80](https://github.com/MilkyChocolate/PlugWorldIM/pull/80)。这不替代同步、Windows 安装版或其他模块并发事务专项验收；乙的契约复核仍待回执。
 
 ## English demonstration
 

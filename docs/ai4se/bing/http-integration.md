@@ -56,6 +56,20 @@ Swagger 增加固定的鉴权文档选项、精确 Caddy 路由及单文件只�
 
 主代理追加自查发现用户名 JSON Schema 的 `$` 可能在末尾换行之前匹配，与 Java 完整匹配边界不同；改用跨 ECMAScript/Python 的绝对结尾负向前瞻，同时补静态与真实 HTTPS 的末尾换行拒绝用例。修正后静态 5/5 PASS（0.072 秒），退出 0；该新增 HTTPS 负例仍待执行，不将自查发现写成已复现的服务端缺陷。首候选 df6cc27 的 Java 与 Bootstrap CI 均成功，后续修正候选仍需回读 CI。
 
+### 主代理实际验收与收口
+
+[Draft PR #80](https://github.com/MilkyChocolate/PlugWorldIM/pull/80)，个人分支 feat/pw-05-auth-openapi，基准 main f43bb81。首提交 df6cc27 后 fetch/rebase 无冲突；该候选的统一入口静态 5/5（0.080 秒）、HTTPS 8/8（485.203 秒）通过，退出 0，资源清理完成。先前 NOT_RUN 在实际执行后更新，不用历史好友群结果替代鉴权测试。
+
+用户名边界修正后的实现候选 `e96d4af482af9cc265021b76d9337c0364961dab` 重新从干净 Git 归档完整运行 `powershell -NoProfile -File scripts/verify-social-groups-http.ps1`：静态 5/5 PASS（0.065 秒）、真实 HTTPS 8/8 PASS（250.851 秒），退出 0，无失败/错误/跳过。覆盖 OpenAPI 实际响应、两份原业务回归及新增鉴权生命周期/拒绝场景，包括用户名末尾换行拒绝。隔离容器、卷和网络均已清理。两轮不累计为不同用例数量。
+
+本轮真实构建新 Java 镜像 `sha256:ccd2046edb8b99fb8c530090a071bf2f7a4b3e16e0ee9aba2ca7c3acbbdc1bf5`；镜像内自包含 63 项通过，不称完整 Java 回归。Maven 依赖下载耗时较长，构建成功，没有将等待解释为测试失败；后续候选验收复用同一镜像缓存，不重复累计 63 项。e96d4af 的 [Java CI](https://github.com/MilkyChocolate/PlugWorldIM/actions/runs/49496994376) 和 [Bootstrap CI](https://github.com/MilkyChocolate/PlugWorldIM/actions/runs/49496994425) 均成功，root 未在本机另外执行完整 Java 套件。
+
+另在 e96d4af 的独立六服务部署中，用临时 Edge headless/CDP 验证 HTTPS 下 Friends → Groups → Authentication，分别 2/3/6 项操作；实际点击鉴权的 Try it out/Execute，GET /v1/users/me 返回 200。先以当前项目 CA 校验叶证书，再将公钥摘要固定到临时浏览器 profile；未安装系统信任或全局忽略证书错误。关闭操作区域后截图，主代理已查看，没有将凭据或原始截图提交。浏览器测试项目已清理。
+
+浏览器前两次私有验收脚本分别因 CSS 属性引号转义错误、点击摘要容器而非展开按钮失败；三文档切换当时已成功，但未记为完整 Try it out 通过。按实际 DOM 精确定位路径并点击 summary-control 后重跑通过。只修正未跟踪的验收脚本，没有为自动化通过修改产品。
+
+最终只补本阶段实测记录与索引，运行输入仍是 e96d4af；最终 head 的 CI 与自查在 PR 回读。root 已复核授权、状态码、输入/输出及静态目录隔离，属于 GPT 辅助作者自查。已在 PR 给乙实际契约链接和核对项，尚未收到确认，保持 Draft；未合并/main 复测，#26/#18 不关闭。同步正式文档与失权/历史边界仍按 #14 追踪。
+
 ## 交付
 
 提交与 Draft PR 由主代理补充到 #26；尚未合并，#26 未完成。用法与英文演示见 [HTTP 文档](../../http.md)。后续补实际命令、退出码、测试数、失败及复测；私密配置、证书、原始日志不作为公开证据上传。

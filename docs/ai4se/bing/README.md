@@ -22,7 +22,7 @@ PW-00 初始化历史证据见[总索引](../README.md)及实际提交 [e93ad963
 
 ## 后续阶段
 
-- 2026-12-15：[#26 鉴权文档续作](http-integration.md)，按当前 Java 实现原创整理六项鉴权/用户操作并接入本地 Swagger 第三份文档；不改 Java/SDK/同步契约。执行代理静态 5/5、Python 语法检查通过；新增 HTTPS 八项和浏览器鉴权操作由主代理验收，目前 NOT_RUN。乙复核待回执，#26 不提前关闭。后续实际提交与结果由同一 Issue/PR 记录。
+- 2026-12-15：[#26 鉴权文档续作](http-integration.md)、[Draft PR #80](https://github.com/MilkyChocolate/PlugWorldIM/pull/80)。六项鉴权/用户操作接入 Swagger 第三份文档，不改 Java/SDK/同步契约。root 从 e96d4af 干净归档运行静态 5/5、HTTPS 8/8 全部通过；独立 HTTPS Edge 三文档切换及鉴权 Try it out 200，截图已检查，资源已清理。自查修正网关 413 与用户名末尾换行边界，两次私有浏览器自动化脚本定位失败修正后通过，详见阶段页。e96d4af 的 Java/Bootstrap CI 成功；后续只补记录，最终 head CI 在 PR 回读。乙复核待回执，保持 Draft，#26 不提前关闭。
 
 - 2026-12-15：[HTTP 文档、Swagger UI 与集成验收 #26](http-integration.md)。[Draft PR #74](https://github.com/MilkyChocolate/PlugWorldIM/pull/74) 提供本地 Swagger UI、契约、静态接线与调用/英文演示。主代理从修复候选 adc5c69 干净归档复跑：静态 4/4、真实 HTTPS 6/6 通过，退出 0；首轮两项失败与修复保留。实际本地浏览器文档切换、HTTPS Try it out 好友请求 200；安装版/同步消费者未冒充完成。AI4SE、Issue TODO 与交接已同步，仍 Draft、未合并。
 
