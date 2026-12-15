@@ -88,3 +88,7 @@ main 保护已通过真实 API 写入和回读验证，初始化 Bootstrap 的�
 ## 2026-12-14 · PW-04 好友恢复
 
 甲通过[工作区与六服务联调](../desktop-inventory.md)确认 [#56](https://github.com/MilkyChocolate/PlugWorldIM/issues/56) 的数据丢失发生在列表读取后。Codex（GPT-6）辅助复现，核对写入和展示时序，并设计迟到响应、账号切换与 SQLite 事务测试。甲沿用 v4 的快照版本，保留按账号验证的私聊标识，避免为保存好友而伪造增量事件。失败时仍可打开上次保存的会话。测试把模拟的凭据和 IPC 与经过 Caddy 的实际请求分开记录。
+
+## 2026-12-15 · PW-04 登录续期
+
+甲在 [#65](https://github.com/MilkyChocolate/PlugWorldIM/issues/65) 使用 Codex（GPT-6）追踪令牌轮换到草稿清空的调用路径。工作区短暂发布空账号或空会话就会触发编辑器清理，因此测试逐次检查状态变化。甲保留原有的内存草稿和退出清理，拒绝把未发文字写入磁盘。用[实际界面与隔离服务](../desktop-inventory.md)复验自动续期、手动续期、发送、换号和被替换登录。

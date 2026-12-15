@@ -71,10 +71,13 @@ export class SyncApplication {
     this.current = Object.freeze({ ...s, unavailable: Object.freeze([...s.unavailable]) });
     for (const l of this.listeners) l(this.current);
   }
-  async openConversation(c: string): Promise<void> {
+  async selectConversation(c: string): Promise<void> {
     const selected = uuid(c);
     await this.send.openConversation(selected);
     this.opened = selected;
+  }
+  async openConversation(c: string): Promise<void> {
+    await this.selectConversation(c);
     await this.synchronize();
   }
   synchronize(): Promise<void> {
