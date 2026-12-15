@@ -76,7 +76,7 @@ public class OutboxConfiguration {
                                                    LifecycleProperties lifecycle) {
         var stopTimeout=Duration.ofMillis(config.revocationStopTimeoutMillis);
         if(stopTimeout.compareTo(lifecycle.getTimeoutPerShutdownPhase())>=0)
-            throw new IllegalArgumentException("Message stop timeout must be shorter than the Spring shutdown phase");
+            throw new IllegalArgumentException("Revocation stop timeout must be shorter than the Spring shutdown phase");
         return new MessagePollingLifecycle(publisher,Duration.ofMillis(config.revocationPollMillis),stopTimeout);
     }
 }
