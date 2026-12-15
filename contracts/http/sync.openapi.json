@@ -1,0 +1,945 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "PlugWorldIM incremental sync",
+    "version": "1.0.0",
+    "description": "Sync 1.0 contract for #14/#85. An active group member may read the full group history, including messages before first joining and during an absence before rejoining. Online conversation access is denied to nonmembers, former members and unavailable conversations; invalid authentication sessions are rejected separately. Explicit access loss, offline cache revocation, independent member removal and automatic restoration are deferred. Swagger integration and installed Windows client acceptance are tracked separately."
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "Same-origin HTTPS deployment"
+    }
+  ],
+  "paths": {
+    "/v1/sync/user": {
+      "post": {
+        "operationId": "syncUser",
+        "description": "Authenticated account only. Stable user event prefix; no session.revoked or message events. No query parameters or extra body keys. Unreadable conversation/member events, including lookahead, fail the whole page; retain the prior committed cursor and local state. A persistent unreadable event can block later user events. Sync 1.0 does not signal permanent revocation or restoration; ordinary 403/503, missing snapshots and temporary failures must not be treated as permanent access loss.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserRequest"
+              },
+              "example": {
+                "syncVersion": "1.0",
+                "type": "sync.user.request",
+                "requestId": "10000000-0000-4000-8000-000000000001",
+                "limit": 100,
+                "cursor": "0"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful complete page. Empty page preserves input cursor; nonempty page uses last returned cursor.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserPage"
+                },
+                "examples": {
+                  "memberPage": {
+                    "summary": "One member event; illustrative unsigned cursor, not reusable",
+                    "value": {
+                      "syncVersion": "1.0",
+                      "type": "sync.user.page",
+                      "requestId": "10000000-0000-4000-8000-000000000001",
+                      "events": [
+                        {
+                          "eventId": "30000000-0000-4000-8000-000000000003",
+                          "cursor": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                          "kind": "membership.changed",
+                          "subjectId": "20000000-0000-4000-8000-000000000002",
+                          "revision": 1,
+                          "userId": "40000000-0000-4000-8000-000000000004"
+                        }
+                      ],
+                      "nextCursor": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                      "hasMore": true
+                    }
+                  },
+                  "emptyInitial": {
+                    "summary": "Empty initial page preserves cursor 0",
+                    "value": {
+                      "syncVersion": "1.0",
+                      "type": "sync.user.page",
+                      "requestId": "10000000-0000-4000-8000-000000000001",
+                      "events": [],
+                      "nextCursor": "0",
+                      "hasMore": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or cursor (user sync). Gateway can reject duplicate headers with an empty body before Core.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                },
+                "examples": {
+                  "invalidCursor": {
+                    "summary": "Invalid or foreign signed cursor",
+                    "value": {
+                      "requestId": "10000000-0000-4000-8000-000000000001",
+                      "error": {
+                        "code": "VALIDATION_FAILED",
+                        "message": "Sync cursor is invalid."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid session.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthenticationError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Gateway rejects request larger than 65536 bytes; response body may be empty."
+          },
+          "426": {
+            "description": "Unsupported sync version.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionError"
+                },
+                "examples": {
+                  "unsupportedVersion": {
+                    "summary": "Unsupported sync version",
+                    "value": {
+                      "requestId": "10000000-0000-4000-8000-000000000001",
+                      "error": {
+                        "code": "PROTOCOL_VERSION_UNSUPPORTED",
+                        "message": "Sync version is unsupported."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Core query/storage failure, including inaccessible conversation/member events or invalid persisted projection. No successful page or nextCursor. Retry from the prior committed cursor; this is not a revocation signal.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalFailure"
+                },
+                "examples": {
+                  "queryFailure": {
+                    "summary": "Generic Core failure; no progress",
+                    "value": {
+                      "requestId": "10000000-0000-4000-8000-000000000001"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Core queries unavailable when not wired; not a permanent revocation signal.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sync/conversation": {
+      "post": {
+        "operationId": "syncConversation",
+        "description": "Current active membership required even for afterSeq above head. Messages start at afterSeq+1 if below head. Active group members may read the full history, including messages before first joining and during an absence before rejoining; there is no join-time filter. Nonmembers, former members and unavailable conversations are denied online conversation access; invalid authentication sessions receive 401. Ordinary 403 does not establish permanent cache revocation or authorize deleting local history. No query parameters or extra body keys.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversationRequest"
+              },
+              "example": {
+                "syncVersion": "1.0",
+                "type": "sync.conversation.request",
+                "requestId": "10000000-0000-4000-8000-000000000001",
+                "limit": 100,
+                "conversationId": "20000000-0000-4000-8000-000000000002",
+                "afterSeq": 0
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful complete page. Contiguous messages; each requestId is the original send ID.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationPage"
+                },
+                "examples": {
+                  "firstPage": {
+                    "summary": "Original message requestId; with limit=1 and more messages",
+                    "value": {
+                      "syncVersion": "1.0",
+                      "type": "sync.conversation.page",
+                      "requestId": "10000000-0000-4000-8000-000000000001",
+                      "conversationId": "20000000-0000-4000-8000-000000000002",
+                      "messages": [
+                        {
+                          "conversationId": "20000000-0000-4000-8000-000000000002",
+                          "seq": 1,
+                          "messageId": "30000000-0000-4000-8000-000000000003",
+                          "senderId": "40000000-0000-4000-8000-000000000004",
+                          "requestId": "50000000-0000-4000-8000-000000000005",
+                          "createdAt": "2026-12-15T00:00:00Z",
+                          "content": {
+                            "kind": "TEXT",
+                            "text": "Example message"
+                          }
+                        }
+                      ],
+                      "hasMore": true
+                    }
+                  },
+                  "emptyPage": {
+                    "summary": "No messages after the submitted sequence",
+                    "value": {
+                      "syncVersion": "1.0",
+                      "type": "sync.conversation.page",
+                      "requestId": "10000000-0000-4000-8000-000000000001",
+                      "conversationId": "20000000-0000-4000-8000-000000000002",
+                      "messages": [],
+                      "hasMore": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid conversation sync request. Gateway can reject duplicate headers with an empty body before Core.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid session.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthenticationError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Gateway rejects request larger than 65536 bytes; response body may be empty."
+          },
+          "426": {
+            "description": "Unsupported sync version.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionError"
+                },
+                "examples": {
+                  "unsupportedVersion": {
+                    "summary": "Unsupported sync version",
+                    "value": {
+                      "requestId": "10000000-0000-4000-8000-000000000001",
+                      "error": {
+                        "code": "PROTOCOL_VERSION_UNSUPPORTED",
+                        "message": "Sync version is unsupported."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Core query/storage failure, including an inconsistent message sequence. No successful page; retain prior committed contiguous progress.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalFailure"
+                },
+                "examples": {
+                  "queryFailure": {
+                    "summary": "Generic Core failure; no progress",
+                    "value": {
+                      "requestId": "10000000-0000-4000-8000-000000000001"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Core queries unavailable when not wired; not a permanent revocation signal.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Conversation missing or current account is not an active member. This ordinary 403 is not a permanent access-loss signal; retain committed local history and progress.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorizationError"
+                },
+                "examples": {
+                  "notMember": {
+                    "summary": "Current membership unavailable",
+                    "value": {
+                      "requestId": "10000000-0000-4000-8000-000000000001",
+                      "error": {
+                        "code": "AUTHORIZATION_DENIED",
+                        "message": "Conversation is unavailable."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "UserRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "syncVersion",
+          "type",
+          "requestId",
+          "cursor",
+          "limit"
+        ],
+        "properties": {
+          "syncVersion": {
+            "const": "1.0"
+          },
+          "type": {
+            "const": "sync.user.request"
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "Opaque user-bound token; initial cursor is \"0\"."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Positive integer, capped to 100 by the server."
+          }
+        }
+      },
+      "ConversationRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "syncVersion",
+          "type",
+          "requestId",
+          "conversationId",
+          "afterSeq",
+          "limit"
+        ],
+        "properties": {
+          "syncVersion": {
+            "const": "1.0"
+          },
+          "type": {
+            "const": "sync.conversation.request"
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+          },
+          "conversationId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+          },
+          "afterSeq": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Values above signed64 are capped; membership is always checked."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Positive integer, capped to 100 by the server."
+          }
+        }
+      },
+      "GeneralEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "eventId",
+          "cursor",
+          "subjectId",
+          "revision",
+          "kind"
+        ],
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "Opaque user-bound token; initial cursor is \"0\"."
+          },
+          "subjectId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9223372036854775807
+          },
+          "kind": {
+            "enum": [
+              "friend.changed",
+              "conversation.changed"
+            ]
+          }
+        }
+      },
+      "MemberEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "eventId",
+          "cursor",
+          "subjectId",
+          "revision",
+          "kind",
+          "userId"
+        ],
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "Opaque user-bound token; initial cursor is \"0\"."
+          },
+          "subjectId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9223372036854775807
+          },
+          "kind": {
+            "const": "membership.changed"
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+          }
+        }
+      },
+      "UserPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "syncVersion",
+          "type",
+          "requestId",
+          "events",
+          "nextCursor",
+          "hasMore"
+        ],
+        "properties": {
+          "syncVersion": {
+            "const": "1.0"
+          },
+          "type": {
+            "const": "sync.user.page"
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+          },
+          "events": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/GeneralEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/MemberEvent"
+                }
+              ]
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "Opaque user-bound token; initial cursor is \"0\"."
+          },
+          "hasMore": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Message": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "conversationId",
+          "seq",
+          "messageId",
+          "senderId",
+          "requestId",
+          "createdAt",
+          "content"
+        ],
+        "properties": {
+          "conversationId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9223372036854775807
+          },
+          "messageId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+          },
+          "senderId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "content": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "text"
+            ],
+            "properties": {
+              "kind": {
+                "const": "TEXT"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              }
+            }
+          }
+        }
+      },
+      "ConversationPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "syncVersion",
+          "type",
+          "requestId",
+          "conversationId",
+          "messages",
+          "hasMore"
+        ],
+        "properties": {
+          "syncVersion": {
+            "const": "1.0"
+          },
+          "type": {
+            "const": "sync.conversation.page"
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+          },
+          "conversationId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+          },
+          "messages": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            }
+          },
+          "hasMore": {
+            "type": "boolean"
+          }
+        }
+      },
+      "InternalFailure": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requestId"
+        ],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+          }
+        }
+      },
+      "ValidationError": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requestId",
+          "error"
+        ],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+          },
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "enum": [
+                  "VALIDATION_FAILED"
+                ]
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      },
+      "AuthenticationError": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requestId",
+          "error"
+        ],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+          },
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "enum": [
+                  "AUTH_REQUIRED",
+                  "AUTH_TOKEN_INVALID",
+                  "AUTH_TOKEN_EXPIRED",
+                  "AUTH_SESSION_REVOKED",
+                  "AUTH_SESSION_EPOCH_STALE",
+                  "AUTH_CLIENT_TYPE_MISMATCH"
+                ]
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      },
+      "AuthorizationError": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requestId",
+          "error"
+        ],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+          },
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "enum": [
+                  "AUTHORIZATION_DENIED"
+                ]
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      },
+      "VersionError": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requestId",
+          "error"
+        ],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+          },
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "enum": [
+                  "PROTOCOL_VERSION_UNSUPPORTED"
+                ]
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      },
+      "UnavailableError": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requestId",
+          "error"
+        ],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+          },
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "enum": [
+                  "SERVICE_UNAVAILABLE"
+                ]
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

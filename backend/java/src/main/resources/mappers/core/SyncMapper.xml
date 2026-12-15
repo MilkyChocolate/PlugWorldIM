@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.github.milkychocolate.plugworldim.core.persistence.SyncMapper">
+  <sql id="userKinds">('friend.changed','conversation.changed','membership.changed')</sql>
+  <select id="cursorExists" resultType="boolean" useCache="false">
+    SELECT EXISTS(SELECT 1 FROM user_sync_events WHERE user_id=#{user}
+      AND cursor_id=#{position} AND event_type IN <include refid="userKinds"/>)
+  </select>
+  <resultMap id="event" type="io.github.milkychocolate.plugworldim.core.persistence.SyncRows$Event">
+    <constructor>
+      <arg column="cursor_id" javaType="_long"/>
+      <arg column="event_type" javaType="java.lang.String"/>
+      <arg column="payload_kind" javaType="java.lang.String"/>
+      <arg column="event_id" javaType="java.lang.String"/>
+      <arg column="subject_id" javaType="java.lang.String"/>
+      <arg column="revision" javaType="java.lang.String"/>
+      <arg column="member_id" javaType="java.lang.String"/>
+      <arg column="subject_exists" javaType="_boolean"/>
+      <arg column="accessible" javaType="_boolean"/>
+    </constructor>
+  </resultMap>
+  <select id="userEvents" resultMap="event" useCache="false">
+    SELECT e.cursor_id,e.event_type,
+      CASE WHEN jsonb_typeof(e.payload->'kind')='string' THEN e.payload->>'kind' END AS payload_kind,
+      CASE WHEN jsonb_typeof(e.payload->'eventId')='string' THEN e.payload->>'eventId' END AS event_id,
+      CASE WHEN jsonb_typeof(e.payload->'subjectId')='string' THEN e.payload->>'subjectId' END AS subject_id,
+      CASE WHEN jsonb_typeof(e.payload->'revision')='number' THEN e.payload->>'revision' END AS revision,
+      CASE WHEN jsonb_typeof(e.payload->'userId')='string' THEN e.payload->>'userId' END AS member_id,
+      CASE WHEN e.event_type='friend.changed' THEN true ELSE c.conversation_id IS NOT NULL END AS subject_exists,
+      CASE WHEN e.event_type='friend.changed' THEN true ELSE EXISTS(
+        SELECT 1 FROM conversation_members m WHERE m.user_id=#{user} AND m.left_at IS NULL
+          AND m.conversation_id=c.conversation_id) END AS accessible
+    FROM user_sync_events e
+    LEFT JOIN conversations c ON c.conversation_id=CASE WHEN e.payload->>'subjectId' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      THEN (e.payload->>'subjectId')::uuid END
+    WHERE e.user_id=#{user} AND e.cursor_id &gt; #{position}
+      AND e.event_type IN <include refid="userKinds"/>
+    ORDER BY e.cursor_id LIMIT #{count}
+  </select>
+  <select id="activeMember" resultType="boolean" useCache="false">
+    SELECT EXISTS(SELECT 1 FROM conversation_members WHERE user_id=#{user}
+      AND conversation_id=#{conversation} AND left_at IS NULL)
+  </select>
+  <select id="lockNextSequence" resultType="java.lang.Long" useCache="false" flushCache="true">
+    SELECT next_seq FROM conversations WHERE conversation_id=#{conversation} FOR UPDATE
+  </select>
+  <resultMap id="message" type="io.github.milkychocolate.plugworldim.core.persistence.SyncRows$Message">
+    <constructor>
+      <arg column="conversation_id" javaType="java.util.UUID"/>
+      <arg column="seq" javaType="_long"/>
+      <arg column="server_message_id" javaType="java.util.UUID"/>
+      <arg column="sender_id" javaType="java.util.UUID"/>
+      <arg column="request_id" javaType="java.util.UUID"/>
+      <arg column="created_at" javaType="java.time.Instant"/>
+      <arg column="kind" javaType="java.lang.String"/>
+      <arg column="text_body" javaType="java.lang.String"/>
+    </constructor>
+  </resultMap>
+  <select id="messages" resultMap="message" useCache="false">
+    SELECT conversation_id,seq,server_message_id,sender_id,request_id,created_at,kind,text_body
+      FROM messages WHERE conversation_id=#{conversation} AND seq &gt; #{after}
+      ORDER BY seq LIMIT #{count}
+  </select>
+</mapper>
