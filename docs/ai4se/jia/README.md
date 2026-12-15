@@ -40,4 +40,9 @@
 
 - **安装版补验**　甲要求测试 Windows 安装、卸载及原生功能。AI 对比发现安装包内的程序和构建目录程序摘要不同，逐字节核实仅有 Tauri 打包类型标记变化。甲按实际安装包留存摘要，用 Windows 通知历史核验到达，并以快捷键被占用时的真实界面验证降级提示。见 [#72](https://github.com/MilkyChocolate/PlugWorldIM/issues/72) 和[安装版验收记录](../../desktop-inventory.md)。
 
-[六场景验收](../../acceptance.md)、PW-10 英文报告、全员英文展示及 ZIP 复现需分别取证。
+## 正式验收与英文交接 · PW-09 / PW-10 · 12 月 15 日
+
+[正式记录 #88](https://github.com/MilkyChocolate/PlugWorldIM/issues/88#issuecomment-7739384518) · [验收表](../../acceptance.md) · [甲的英文报告片段和展示讲稿](contribution.md) · [交接 #91](https://github.com/MilkyChocolate/PlugWorldIM/issues/91)
+
+- **提示与取舍**　甲要求按同一提交重建安装包和六服务、核对 Swagger 四份文档并按序验收。Codex 协助驱动安装版、核对接口和 SQL。甲指定长期证书与构建版本，保留首次失败和复测记录。同一会话里的迟到 ACK、丢弃首个成功 ACK 后由安装版重试，分别记录在 #68 和 #88。
+- **交付与限制**　[4348f3c](https://github.com/MilkyChocolate/PlugWorldIM/commit/4348f3c5010f2f5e00b8eaf3d4ea641149834c05) 是团队的受测版本。安装版六项验收通过，Swagger 显示 13 个操作。HTTP 06 未运行，Python 默认严格校验仍受证书扩展限制。英文材料只覆盖甲的贡献。全组报告、20 分钟全员英文展示和 ZIP 解压复现仍需分别验收。
