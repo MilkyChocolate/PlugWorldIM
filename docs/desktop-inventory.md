@@ -2,6 +2,30 @@
 
 2026-12-12 初检，2026-12-15 更新 · 甲（nilesthump） · [总任务 #9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) · 丁已[核对 SDK 盘点](ding-sdk-review.md)。
 
+## PW-08 自动发布、双向收发与成功回执丢失 · 2026-12-15
+
+甲在 [#75](https://github.com/MilkyChocolate/PlugWorldIM/issues/75) 接续 [#15 联调](https://github.com/MilkyChocolate/PlugWorldIM/issues/15#issuecomment-7726270945)。后端与部署来自丁的 [#61 候选 d25b49d](https://github.com/MilkyChocolate/PlugWorldIM/commit/d25b49dc15e27c241c45c57db9cf5bdbad732179)，其 `clients`、`scripts`、`deploy` 与 `6cdba7b` 相同。本结论只覆盖该组合。
+
+Windows x64 的 Edge 159 打开两个隔离上下文，各自登录、绑定 WSS 并打开同一私聊。临时测试桥模拟 Tauri IPC、系统凭据和窗口能力，按账号执行真实 SQLite 事务。仅 Node 22.24.0 测试进程信任该次 Caddy 公开 CA。HTTPS/WSS 经 Caddy 接入真实 Gateway 和 Core，连接 PostgreSQL 16 与 NATS 2.10.29。Core 由默认定时任务自动发布事件，全程未手工向 NATS 写入。
+
+| 操作 | 首轮与重启后复测观察 |
+| --- | --- |
+| A 向 B 发一条文本 | 桥仅丢弃 A 的首个 committed ACK，不截断推送。两端各收到一次相同消息的推送。B 已显示一条，A 超时后暂有 FAILED 和 SENT 两行，双方会话连续序号分别为 0 和 1。 |
+| A 在原连接点击重试 | 核对请求 ID、会话和正文不变，两次回执的消息 ID、序号 1 和创建时间一致。A 归并为一行，B 仍为一行，双方 SQLite 均为一条 SENT。重试前后 PostgreSQL 均为一条消息和一条已发布的关联事件，下一序号均为 2。 |
+| B 回复 A | 两端各显示两条，发送人、内容及顺序一致，SQLite 无未决行。会话连续序号均为 2。会话内两条消息、两条已发布事件，下一序号为 3。 |
+
+第一次观察到超时用时 15.063 秒，重试的请求与消息 SHA-256 前 12 位为 `b6c7ce9f9367`、`cd3ddc71e8a0`。关闭测试页面后，只重启 Core 和 Gateway 两个容器，原两条消息和两条已发布事件仍在。待服务恢复健康后用新账号、新连接重复上述步骤，用时 15.105 秒，摘要为 `084da0a60f98`、`983cdb325b60`。两轮各 61 项断言通过，退出 0。未覆盖原连接跨重启恢复。
+
+### NATS 中断与恢复
+
+另用三对临时账号，各在两端绑定后只停 NATS，再发送一条文本。中断期间 A 收到 committed ACK，A 有一条 SENT，B 为空，双方均无推送，关联事件的 `published_at` 为空。恢复后原有两条 WSS 连接各收到一次匹配的实时帧，双方界面和 SQLite 各有一条消息，各自连续序号为 1。三轮各 24 项断言通过，退出 0。以上五轮共 7 条消息、7 条已标记发布的事件，每条 `attempts=1`。三次观察均在收件端实际看到消息，不能保证其他重连时序都不会漏帧。
+
+### 验证边界与后续
+
+- `./scripts/verify-client.ps1` 通过 SDK 42、桌面 51、原生 6 项。JDK 21、Maven 3.9.15 离线执行 `clean verify`，选择 MessagePostgresTest、MessageEntryTest、AuthPostgresTest、NatsMessageIT、NatsMessagePublisherIT 和 NatsRevocationIT，35 项通过。两条命令均退出 0。Core、Gateway 使用同一 JAR，SHA-256 为 `7ED502F7463F8FF209631AF29F0B937D0FF06F5AFF98084FDF681BB84F12DFFE`。本次显式执行了新增发布器套件，已[向乙丁说明 CI 覆盖范围](https://github.com/MilkyChocolate/PlugWorldIM/issues/8#issuecomment-7726552527)。
+- 安装版真实登录 **BLOCKED**。复用下方 NSIS 包，在未修改 Windows 信任的环境中，用已在该服务注册的测试账号登录，提示 `Connection unavailable` 并留在登录页。默认 TLS 健康检查报 `PartialChain`，仅测试进程信任同一服务公开 CA 后返回 200。安装版 WebView2 WSS 未进入，记为 NOT_RUN。安装、退出、卸载均退出 0，临时安装、隔离服务和测试卷已清理。下一步按[部署交接](../deploy/README.md#windows-client-trust-handoff)在信任已核实的隔离 Windows 环境复测。
+- [#14](https://github.com/MilkyChocolate/PlugWorldIM/issues/14) 增量查询仍返回 503，用户游标保持 0。未验证 ACK 完全丢失后不点重试、跨连接靠历史补齐，未计为完整 AT-04 或 AT-06。后合入的 [#74](https://github.com/MilkyChocolate/PlugWorldIM/pull/74) 调整了 Caddy 和 Compose 的文档入口，不在此候选部署范围。
+
 ## PW-04 Windows 安装版验收 · 2026-12-15
 
 甲在 [#72](https://github.com/MilkyChocolate/PlugWorldIM/issues/72) 验收 `a49cc52` 打包的 NSIS 0.1.0 x64。复测基线 `6f4e1a0` 的 `clients` 与 `scripts` 相同。Windows x64 10.0.26200、WebView2 158.0.4370.61。使用测试目录和当前用户安装模式，先核对没有同名进程、历史安装、快捷方式、启动项或应用数据。未改系统信任、通知设置或服务端。
