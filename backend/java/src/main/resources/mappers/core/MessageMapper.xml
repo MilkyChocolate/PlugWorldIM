@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.github.milkychocolate.plugworldim.core.persistence.MessageMapper">
+  <resultMap id="message" type="io.github.milkychocolate.plugworldim.core.persistence.MessageMapper$Message">
+    <constructor>
+      <idArg column="server_message_id" javaType="java.util.UUID"/>
+      <arg column="conversation_id" javaType="java.util.UUID"/>
+      <arg column="sender_id" javaType="java.util.UUID"/>
+      <arg column="request_id" javaType="java.util.UUID"/>
+      <arg column="seq" javaType="_long"/>
+      <arg column="text_body" javaType="java.lang.String"/>
+      <arg column="created_at" javaType="java.time.Instant"/>
+    </constructor>
+  </resultMap>
+  <select id="lockNextSequence" resultType="java.lang.Long" useCache="false" flushCache="true">
+    SELECT next_seq FROM conversations WHERE conversation_id=#{conversation} FOR UPDATE
+  </select>
+  <select id="activeMember" resultType="boolean" useCache="false">
+    SELECT EXISTS(SELECT 1 FROM conversation_members
+                   WHERE conversation_id=#{conversation} AND user_id=#{sender} AND left_at IS NULL)
+  </select>
+  <select id="previous" resultMap="message" useCache="false">
+    SELECT server_message_id,conversation_id,sender_id,request_id,seq,text_body,created_at
+      FROM messages WHERE conversation_id=#{conversation} AND request_id=#{request}
+  </select>
+  <update id="advanceSequence">
+    UPDATE conversations SET next_seq=#{next} WHERE conversation_id=#{conversation}
+  </update>
+  <insert id="insertMessage">
+    INSERT INTO messages(server_message_id,conversation_id,sender_id,request_id,seq,kind,text_body)
+    VALUES(#{message},#{conversation},#{sender},#{request},#{seq},'TEXT',#{text})
+  </insert>
+  <select id="byId" resultMap="message" useCache="false" flushCache="true">
+    SELECT server_message_id,conversation_id,sender_id,request_id,seq,text_body,created_at
+      FROM messages WHERE server_message_id=#{message}
+  </select>
+  <insert id="insertEvent">
+    INSERT INTO outbox_events(event_id,aggregate_type,aggregate_id,event_type,conversation_id,message_id,payload)
+    VALUES(#{event},'message',#{message},'message.created',#{conversation},#{message},
+      jsonb_build_object('conversationId',CAST(#{conversation} AS text),
+                         'messageId',CAST(#{message} AS text),'senderId',CAST(#{sender} AS text),
+                         'seq',#{seq},'createdAt',CAST(#{createdAt} AS text),
+                         'content',jsonb_build_object('kind','TEXT','text',CAST(#{text} AS text))))
+  </insert>
+</mapper>

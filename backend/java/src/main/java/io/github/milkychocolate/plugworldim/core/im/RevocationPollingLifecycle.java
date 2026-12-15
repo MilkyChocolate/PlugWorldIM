@@ -13,17 +13,23 @@ public final class RevocationPollingLifecycle implements SmartLifecycle {
     private final Runnable publish;
     private final long delayNanos;
     private final long stopNanos;
+    private final String workerName;
     private volatile boolean stopping;
     private volatile ScheduledExecutorService executor;
 
     public RevocationPollingLifecycle(RevocationPublisher publisher, Duration delay, Duration stopTimeout) {
-        this(Objects.requireNonNull(publisher)::publishBatch, delay, stopTimeout);
+        this(Objects.requireNonNull(publisher)::publishBatch, delay, stopTimeout, "session-revocation");
     }
 
     RevocationPollingLifecycle(Runnable publish, Duration delay, Duration stopTimeout) {
+        this(publish, delay, stopTimeout, "session-revocation");
+    }
+
+    RevocationPollingLifecycle(Runnable publish, Duration delay, Duration stopTimeout, String workerName) {
         this.publish = Objects.requireNonNull(publish);
         delayNanos = positiveNanos(delay);
         stopNanos = positiveNanos(stopTimeout);
+        this.workerName = Objects.requireNonNull(workerName);
     }
 
     private static long positiveNanos(Duration duration) {
@@ -39,7 +45,7 @@ public final class RevocationPollingLifecycle implements SmartLifecycle {
         }
         stopping = false;
         executor = Executors.newSingleThreadScheduledExecutor(task -> {
-            Thread thread = new Thread(task, "session-revocation-publisher");
+            Thread thread = new Thread(task, workerName + "-publisher");
             thread.setDaemon(false);
             return thread;
         });
@@ -52,8 +58,8 @@ public final class RevocationPollingLifecycle implements SmartLifecycle {
             publish.run();
         } catch (RuntimeException failure) {
             // A failed batch remains pending. Do not leak payloads, credentials or driver messages.
-            LOG.log(System.Logger.Level.WARNING, "Revocation batch failed ({0}); retry on next poll",
-                    failure.getClass().getSimpleName());
+            LOG.log(System.Logger.Level.WARNING, "{0} batch failed ({1}); retry on next poll",
+                    workerName, failure.getClass().getSimpleName());
         }
     }
 
