@@ -43,6 +43,14 @@ A 先加 B、C 为好友，只邀请 B 建群。此时 C 的 GET /v1/conversatio
 
 ## English demonstration
 
+历史模块验收索引（不与本轮 HTTP 六项相加，也不声称本轮重跑）：
+
+| 范围 | 已交付证据 |
+| --- | --- |
+| 好友与唯一私聊事务 | [PR #42](https://github.com/MilkyChocolate/PlugWorldIM/pull/42)，main 完整 Java 117 项通过，含并发唯一性、事务回滚与 HTTP 边界 |
+| 建群与不可变回执 | [PR #48](https://github.com/MilkyChocolate/PlugWorldIM/pull/48)，候选完整 Java 185 项，合并后专项 67 项通过 |
+| 加人与成员快照 | [PR #49](https://github.com/MilkyChocolate/PlugWorldIM/pull/49)，候选完整 Java 231 项，main16a32bc 成员专项 46 项通过 |
+
 1. Start the six services, verify the local CA fingerprint and open /docs/.
 2. Select Friends. Authorize A and add B and C; retry adding B and show the same DIRECT conversation.
 3. Select Groups and authorize A again. Create a group with B and retain the operation request ID.
