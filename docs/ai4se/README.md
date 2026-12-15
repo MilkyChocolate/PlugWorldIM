@@ -92,3 +92,7 @@ main 保护已通过真实 API 写入和回读验证，初始化 Bootstrap 的�
 ## 2026-12-15 · PW-04 登录续期
 
 甲在 [#65](https://github.com/MilkyChocolate/PlugWorldIM/issues/65) 使用 Codex（GPT-6）追踪令牌轮换到草稿清空的调用路径。工作区短暂发布空账号或空会话就会触发编辑器清理，因此测试逐次检查状态变化。甲保留原有的内存草稿和退出清理，拒绝把未发文字写入磁盘。用[实际界面与隔离服务](../desktop-inventory.md)复验自动续期、手动续期、发送、换号和被替换登录。
+
+## 2026-12-15 · PW-08 迟到回执
+
+甲在 [#68](https://github.com/MilkyChocolate/PlugWorldIM/issues/68) 使用 Codex（GPT-6）复现超时后丢弃成功回执的问题。初版把超时标记留在重试计时表里，复核发现重试写入失败会覆盖首发记录，新增测试复现了该问题。最终按连接单独记录已发出的请求标识，保持原有手动重试行为。回归测试覆盖同文多发、跨会话同号、历史先到和迟到拒绝。[隔离环境实测](../desktop-inventory.md)核对同一请求的界面、SQLite、服务回执和 PostgreSQL 行数。

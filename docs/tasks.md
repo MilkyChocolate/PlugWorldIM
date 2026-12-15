@@ -12,13 +12,13 @@
 | PW-05 | 好友、私聊、群与 HTTP 文档 | [#18](https://github.com/MilkyChocolate/PlugWorldIM/issues/18)，#23–#26 | 丙 / 丁 | PW-02、PW-03 | IN_PROGRESS | [#42](https://github.com/MilkyChocolate/PlugWorldIM/pull/42) 已合入好友事务和 HTTP 契约，[#45](https://github.com/MilkyChocolate/PlugWorldIM/pull/45) 已接入默认路由，群回执及成员权限待验 |
 | PW-06 | 消息、Outbox 与 WSS 文档 | [#12](https://github.com/MilkyChocolate/PlugWorldIM/issues/12)、[#13](https://github.com/MilkyChocolate/PlugWorldIM/issues/13) | 丁 / 甲 | PW-02、PW-03 | IN_PROGRESS | [#32](https://github.com/MilkyChocolate/PlugWorldIM/pull/32) 及 [#37](https://github.com/MilkyChocolate/PlugWorldIM/pull/37) 已合入请求校验、撤销写入和单批发布。消息写入、ACK 与生产重投待联调 |
 | PW-07 | 用户状态与会话增量同步 | [#14](https://github.com/MilkyChocolate/PlugWorldIM/issues/14) | 丁 / 甲 | PW-05、PW-06 | BLOCKED | 输入与游标组件已合入。权限、连续分页、断线与重连待验 |
-| PW-08 | ACK 丢失联调 | [丁 #15](https://github.com/MilkyChocolate/PlugWorldIM/issues/15)，甲客户端待授权创建 | 甲、丁 / 乙、丙 | PW-04、PW-05、PW-06 | BLOCKED | 同一请求在界面、服务、SQL 的关联证据 NOT_RUN |
+| PW-08 | ACK 丢失联调 | [丁 #15](https://github.com/MilkyChocolate/PlugWorldIM/issues/15)、[甲 #68](https://github.com/MilkyChocolate/PlugWorldIM/issues/68) | 甲、丁 / 乙、丙 | PW-04、PW-05、PW-06 | IN_PROGRESS | 已验证[丢失后重试](https://github.com/MilkyChocolate/PlugWorldIM/issues/15#issuecomment-7719471061)与[同连接迟到确认](desktop-inventory.md)。断线补齐待 #14，安装版验收待 PW-09 |
 | PW-09 | Windows 安装版联合验收 | 待授权创建 | 甲 / 全员 | PW-07、PW-08 | TODO | 同提交六项验收、Swagger UI 可用，NOT_RUN |
 | PW-10 | 英文报告、20 分钟全员英文展示、ZIP | 待授权创建 | 全员 / 甲汇总 | PW-09 | TODO | 五阶段证据、贡献差异、ZIP 解压复现，NOT_RUN |
 
 任务状态包括 TODO、IN_PROGRESS、IN_REVIEW、BLOCKED 和 DONE。依赖未满足不启动业务实现。可协助复核者不构成合并门槛，跨模块契约仍需相关负责人确认。
 
-本次 [#65](https://github.com/MilkyChocolate/PlugWorldIM/issues/65) 仅改桌面工作区、对应测试及甲负责的交接文档。其他模块按原任务推进。
+本次 [#68](https://github.com/MilkyChocolate/PlugWorldIM/issues/68) 仅改桌面发送逻辑、对应测试及甲负责的交接文档。其他模块按原任务推进。
 
 [协作流程](teamwork.md)和[工作约定](../AGENTS.md)规定了作者自查、分支同步和 PR 合并条件。PW-00 由丙额外承担，其余分工不变。[初始化复核](bootstrap-audit.md)保留早期快照。
 

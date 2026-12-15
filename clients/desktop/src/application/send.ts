@@ -52,6 +52,9 @@ export class SendApplication {
     string,
     { message: LocalMessage; generation: number; timer: ReturnType<typeof setTimeout> | null; sent: boolean }
   >();
+  // Only successful socket writes qualify for a commit. Keep just their keys
+  // after a timeout, independent of the timer or a failed retry on this socket.
+  private awaitingCommit = new Set<string>();
   onSessionNotice?: (reason: SessionNotice) => void;
   // RID -> sole Conversation, or null once ambiguous on this connection. Keep
   // settled identities until disconnect so delayed rejects remain unattributable.
@@ -221,6 +224,7 @@ export class SendApplication {
     this.bound = false;
     this.generation++;
     this.requestConversations.clear();
+    this.awaitingCommit.clear();
     if (old) {
       old.onopen = old.onmessage = old.onclose = old.onerror = null;
       old.close();
@@ -309,6 +313,7 @@ export class SendApplication {
         }),
       );
       attempt.sent = true;
+      this.awaitingCommit.add(key);
     } catch (error) {
       if (!(error instanceof DOMException)) throw error;
       await this.fail(key, attempt);
@@ -342,6 +347,7 @@ export class SendApplication {
   private clear(c: string, r: string): void {
     const key = c + "/" + r,
       a = this.attempts.get(key);
+    this.awaitingCommit.delete(key);
     if (a?.timer) clearTimeout(a.timer);
     this.attempts.delete(key);
   }
@@ -403,14 +409,13 @@ export class SendApplication {
       if (p.status === "rejected") {
         // Rejection has no Conversation. Ambiguous identities must keep their
         // independent confirmation/timeout paths instead of failing all sends.
-        const matches = [...this.attempts].filter(
-          ([, a]) => a.message.requestId === frame.requestId && a.sent && a.generation === generation,
-        );
-        if (
-          matches.length === 1 &&
-          this.requestConversations.get(frame.requestId) === matches[0][1].message.conversationId
-        ) {
-          const code = (p.error as { code: string }).code;
+        const conversation = this.requestConversations.get(frame.requestId);
+        if (!conversation) return;
+        const key = conversation + "/" + frame.requestId;
+        if (!this.awaitingCommit.delete(key)) return;
+        const attempt = this.attempts.get(key);
+        const code = (p.error as { code: string }).code;
+        if (attempt?.sent && attempt.generation === generation) {
           if (
             code === "AUTH_TOKEN_EXPIRED" ||
             code === "AUTH_SESSION_REVOKED" ||
@@ -420,21 +425,20 @@ export class SendApplication {
             this.onSessionNotice?.(code === "AUTH_TOKEN_EXPIRED" ? code : "REVOKED");
             return;
           }
-          await this.fail(matches[0][0], matches[0][1]);
-          if (
-            code === "MESSAGE_REQUEST_CONFLICT" ||
-            code === "MESSAGE_COMMIT_FAILED" ||
-            code === "AUTHORIZATION_DENIED"
-          )
-            this.publish({ ...this.current, error: code });
+          await this.fail(key, attempt);
         }
+        if (
+          code === "MESSAGE_REQUEST_CONFLICT" ||
+          code === "MESSAGE_COMMIT_FAILED" ||
+          code === "AUTHORIZATION_DENIED"
+        )
+          this.publish({ ...this.current, error: code });
       } else {
         const c = p.conversationId as string,
           key = c + "/" + frame.requestId;
         // An ACK only confirms a send issued by this application; retry reloads
         // the durable intent after restart. Realtime/Sync own other deliveries.
-        const attempt = this.attempts.get(key);
-        if (!attempt?.sent || attempt.generation !== generation) return;
+        if (generation !== this.generation || !this.awaitingCommit.has(key)) return;
         await this.storage(() => this.repository.committedAck(frame.requestId, p as unknown as Committed));
         this.clear(c, frame.requestId);
         await this.refresh();

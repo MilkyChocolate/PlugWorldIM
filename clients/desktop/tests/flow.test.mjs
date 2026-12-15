@@ -104,6 +104,164 @@ test("lost ACK retains exact text and request ID, and push, ACK and history conv
   assert.equal(await repo.contiguous(chat), 1n);
 });
 
+test("a late committed ACK resolves a timed-out echo once, without another send", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const repo = await database(t);
+  const { app, connect, receive } = client(t, repo);
+  const socket = await connect();
+  await app.openConversation(chat);
+  const rid = await app.send(chat, message.content.text);
+  const { status, ...fields } = ack;
+  const push = { ...fields, senderId: actor, content: message.content };
+  await receive("message.created", ack.messageId, push);
+  t.mock.timers.tick(15000);
+  await app.idle();
+  assert.equal(await repo.contiguous(chat), 0n);
+  assert.equal(app.state.messages.find((row) => row[0] === rid)[3], "FAILED");
+  const deliveries = [];
+  app.observeDelivery((c, n) => deliveries.push([c, n]));
+  await receive("message.ack", rid, { ...ack, conversationId: id(7) });
+  await receive("message.ack", ack.messageId, ack);
+  assert.deepEqual(deliveries, []);
+  await receive("message.ack", rid, ack);
+  await receive("message.ack", rid, ack);
+  assert.deepEqual(deliveries, [[chat, 1n]]);
+  assert.deepEqual(app.state.messages, [
+    [rid, actor, message.content.text, "SENT", ack.messageId, "1", ack.createdAt],
+  ]);
+  assert.deepEqual(await repo.messages(chat), app.state.messages);
+  assert.equal(await repo.contiguous(chat), 1n);
+  assert.equal(socket.sent.filter((frame) => frame.type === "message.send").length, 1);
+});
+
+test("late ACKs for identical texts follow request IDs and cannot skip a gap", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const repo = await database(t);
+  const { app, connect, receive } = client(t, repo);
+  await connect();
+  const first = await app.send(chat, "same");
+  const second = await app.send(chat, "same");
+  t.mock.timers.tick(15000);
+  await app.idle();
+  await receive("message.ack", second, { ...ack, messageId: id(12), seq: 2 });
+  assert.equal(await repo.contiguous(chat), 0n);
+  assert.deepEqual(
+    (await repo.messages(chat)).map((r) => [r[0], r[3]]),
+    [
+      [second, "SENT"],
+      [first, "FAILED"],
+    ],
+  );
+  await receive("message.ack", first, ack);
+  assert.equal(await repo.contiguous(chat), 2n);
+  assert.deepEqual(
+    (await repo.messages(chat)).map((r) => r[0]),
+    [first, second],
+  );
+});
+
+test("reconnect, rejection and unsent local rows do not authorize late confirmation", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const repo = await database(t);
+  const { app, connect, receive } = client(t, repo);
+  const offline = await app.send(chat, "offline");
+  const old = await connect();
+  const stale = old.onmessage;
+  const prior = await app.send(chat, "prior");
+  t.mock.timers.tick(15000);
+  await app.idle();
+  await connect();
+  stale({
+    data: JSON.stringify({ protocolVersion: "1.0", type: "message.ack", requestId: prior, payload: ack }),
+  });
+  const rejected = await app.send(chat, "rejected");
+  t.mock.timers.tick(15000);
+  await app.idle();
+  await receive("message.ack", rejected, {
+    status: "rejected",
+    error: { code: "MESSAGE_REQUEST_CONFLICT", message: "Conflict" },
+  });
+  for (const rid of [offline, prior, rejected]) await receive("message.ack", rid, ack);
+  assert.deepEqual(
+    (await repo.messages(chat)).map((r) => r[3]),
+    ["FAILED", "FAILED", "FAILED"],
+  );
+  assert.equal(await repo.contiguous(chat), 0n);
+  assert.equal(app.state.error, "MESSAGE_REQUEST_CONFLICT");
+});
+
+test("a retry that fails before writing does not invalidate the original send", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const repo = await database(t);
+  const { app, connect, receive } = client(t, repo);
+  const socket = await connect();
+  const rid = await app.send(chat, "original");
+  t.mock.timers.tick(15000);
+  await app.idle();
+  socket.send = () => {
+    throw new DOMException("Write failed", "InvalidStateError");
+  };
+  await app.retry(chat, rid);
+  const unsent = await app.send(chat, "never written");
+  await receive("message.ack", unsent, ack);
+  await receive("message.ack", rid, ack);
+  assert.deepEqual(
+    (await repo.messages(chat)).map((row) => [row[0], row[3]]),
+    [
+      [rid, "SENT"],
+      [unsent, "FAILED"],
+    ],
+  );
+  assert.equal(socket.sent.length, 2);
+});
+
+test("a rejection without a conversation cannot cancel matching IDs in two chats", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const repo = await database(t);
+  const { app, connect, receive } = client(t, repo);
+  const other = id(13);
+  await connect();
+  for (const conversationId of [chat, other]) {
+    await repo.localSend({ ...message, conversationId });
+    await app.retry(conversationId, message.requestId);
+  }
+  t.mock.timers.tick(15000);
+  await app.idle();
+  await receive("message.ack", message.requestId, {
+    status: "rejected",
+    error: { code: "MESSAGE_REQUEST_CONFLICT", message: "Conflict" },
+  });
+  await receive("message.ack", message.requestId, ack);
+  assert.equal((await repo.messages(chat))[0][3], "SENT");
+  assert.equal((await repo.messages(other))[0][3], "FAILED");
+  await receive("message.ack", message.requestId, { ...ack, conversationId: other, messageId: id(14) });
+  assert.equal((await repo.messages(other))[0][3], "SENT");
+});
+
+test("history or a successful retry retires the timed-out request before another ACK arrives", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const repo = await database(t);
+  const { app, connect, receive } = client(t, repo);
+  const socket = await connect();
+  const first = await app.send(chat, message.content.text);
+  const second = await app.send(chat, "retry");
+  t.mock.timers.tick(15000);
+  await app.idle();
+  const { status, ...fields } = ack;
+  await app.mergeMessages([{ ...message, ...fields, requestId: first }]);
+  const deliveries = [];
+  app.observeDelivery((c, n) => deliveries.push([c, n]));
+  await receive("message.ack", first, ack);
+  await app.retry(chat, second);
+  assert.deepEqual(socket.sent[2], socket.sent[3]);
+  const confirmed = { ...ack, seq: 2, messageId: id(12) };
+  await receive("message.ack", second, confirmed);
+  await receive("message.ack", second, confirmed);
+  assert.deepEqual(deliveries, [[chat, 2n]]);
+  assert.equal(await repo.contiguous(chat), 2n);
+  assert.equal((await repo.messages(chat)).length, 2);
+});
+
 test("rejected request is a visible failure, a different account cannot retry it", async (t) => {
   const repo = await database(t);
   const { app, connect, receive } = client(t, repo);
