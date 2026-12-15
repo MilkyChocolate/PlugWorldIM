@@ -2,6 +2,21 @@
 
 2026-12-12 初检，2026-12-15 更新 · 甲（nilesthump） · [总任务 #9](https://github.com/MilkyChocolate/PlugWorldIM/issues/9) · 丁已[核对 SDK 盘点](ding-sdk-review.md)。
 
+## PW-08 同一连接上的迟到回执 · 2026-12-15
+
+[甲的 #68](https://github.com/MilkyChocolate/PlugWorldIM/issues/68) 接续 [#15 丢回执后重试验证](https://github.com/MilkyChocolate/PlugWorldIM/issues/15#issuecomment-7719471061)。发送者也会收到自己的消息推送。推送外层 ID 是服务端消息 ID，无法据此判断它对应哪一次本地发送。超时后仍保留原连接已写出的会话和请求 ID，收到匹配的成功回执时由 SQLite 事务核对身份、正文和序号，再归并记录。断开连接时清除这些标识，未确认的记录仍可用原请求重试。
+
+### 隔离验证
+
+主线 `fd86bf3` 的 [Gateway 推送](https://github.com/MilkyChocolate/PlugWorldIM/pull/67) 配合 [#61 候选 797f116](https://github.com/MilkyChocolate/PlugWorldIM/commit/797f116) 的发送事务。Windows Edge 159 运行桌面构建产物，临时桥接模拟 Tauri IPC 与凭据，实际使用按账号隔离的 SQLite 和经 Caddy 的 HTTPS、WSS。测试桥截留首个成功 ACK，读取本次已提交的 Outbox 事件，向隔离 NATS 重投相同事件两次。Gateway 只回送一次。等桌面 15 秒超时出现重试按钮后，将截留的 ACK 原样交给原连接，全程不点击重试。
+
+| 收到迟到 ACK 后 | 请求 / 消息的 SHA-256 前 12 位 | 界面与 SQLite | 连续序号 | 关联消息 / 事件 |
+| --- | --- | --- | --- | --- |
+| 原版本 | `5f02ae23c5ff` / `b806064977c2` | 一条失败、一条已确认 | 0 | 1 / 1 |
+| 修复后 | `9517e084a9a4` / `28a9ffa3d221` | 一条已确认 | 1 | 1 / 1 |
+
+两次都只发出一帧。确认前仍可能同时显示失败记录和推送，不能按相同文本判定为同一条。同步接口返回 503，用户游标保持 0。完全丢失 ACK 且未重试时的历史补齐、生产定时发布和 Windows 安装版联合验收均为 NOT_RUN。运行命令、退出码、自查与主线复测见 #68 及其 PR。回退可另开 PR 撤销本次合并，无需更改数据库。
+
 ## PW-04 自动续期和草稿 · 2026-12-15
 
 [甲的 #65](https://github.com/MilkyChocolate/PlugWorldIM/issues/65) 修复登录续期后当前聊天关闭、未发送文字丢失的问题。只有用户、会话 ID 和会话代次均相同才复用工作区。已关闭的对话不会重新打开。退役旧连接后使用新令牌绑定，先读取当前对话的本地记录，绑定成功再同步。未确认的发送保留原请求供手动重试。草稿只在内存中，退出、换号或会话失效时清空。
@@ -162,7 +177,7 @@
 
 | 场景 | 甲确认的处理与待测边界 |
 | --- | --- |
-| 发送与重试 | `message.send` 的 payload 只传会话与 TEXT 内容，保留空白和换行，按 Unicode 码点校验 1–4096。发送者取自绑定会话。丢 ACK 后在同一账号和会话复用原 `requestId` 及原文。换账号不得重发。仅接受与在途请求和会话匹配的 `message.ack` 且 `status=committed`。重试须得到首次 `messageId`、`seq`、`createdAt`，冲突 `MESSAGE_REQUEST_CONFLICT` 必须显式失败 |
+| 发送与重试 | `message.send` 的 payload 只传会话与 TEXT 内容，保留空白和换行，按 Unicode 码点校验 1–4096。发送者取自绑定会话。丢 ACK 后在同一账号和会话复用原 `requestId` 及原文。换账号不得重发。仅接受与当前连接已发出且尚未确认的请求和会话匹配的 `message.ack` 且 `status=committed`。重试须得到首次 `messageId`、`seq`、`createdAt`，冲突 `MESSAGE_REQUEST_CONFLICT` 必须显式失败 |
 | 去重与事务 | ACK、`message.created` 和历史补拉按账号、会话和消息 ID 归并。乱序推送不跨越缺口推进连续序号。AT-04 核对消息、事件、界面各一条。AT-05 核对服务回滚、序号不变且无成功 ACK |
 | 用户页 | POST `/v1/sync/user`，`syncVersion="1.0"`。起点为字符串 `"0"`。按账号原样保存和回传项目签发的游标，不解析、排序或自行签名。仅支持 `friend.changed`、`conversation.changed`、`membership.changed`。非空页的 `nextCursor` 对应末事件，空页保留输入游标且 `hasMore=false` |
 | 会话页与精度 | POST `/v1/sync/conversation`，按账号和会话独立维护连续 `seq`。首次 `afterSeq=0`，下一页取已提交末序号。对 `seq`、`afterSeq`、`revision`、`sessionEpoch` 做无损整数编解码，不经过 JavaScript Number 舍入。往返验证至少覆盖 9007199254740993 和 9223372036854775807，线路上保留 JSON 整数类型 |
