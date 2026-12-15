@@ -54,6 +54,8 @@ Swagger 增加固定的鉴权文档选项、精确 Caddy 路由及单文件只�
 
 执行代理实际运行 `python tests/http/test_contracts.py`：5/5 PASS，退出 0，0.066 秒；运行 `python -m py_compile tests/http/test_https_integration.py tests/http/contract_support.py tests/http/test_contracts.py`：退出 0。该语法检查不运行任何服务。新增 HTTPS 八项、浏览器三文档切换及鉴权 Try it out 由主代理后续从干净候选统一运行，目前均为 NOT_RUN；乙的字段/错误边界复核尚待回执。既有 main 的好友/群六项历史成功不累计为本轮鉴权通过。
 
+主代理追加自查发现用户名 JSON Schema 的 `$` 可能在末尾换行之前匹配，与 Java 完整匹配边界不同；改用跨 ECMAScript/Python 的绝对结尾负向前瞻，同时补静态与真实 HTTPS 的末尾换行拒绝用例。修正后静态 5/5 PASS（0.072 秒），退出 0；该新增 HTTPS 负例仍待执行，不将自查发现写成已复现的服务端缺陷。首候选 df6cc27 的 Java 与 Bootstrap CI 均成功，后续修正候选仍需回读 CI。
+
 ## 交付
 
 提交与 Draft PR 由主代理补充到 #26；尚未合并，#26 未完成。用法与英文演示见 [HTTP 文档](../../http.md)。后续补实际命令、退出码、测试数、失败及复测；私密配置、证书、原始日志不作为公开证据上传。

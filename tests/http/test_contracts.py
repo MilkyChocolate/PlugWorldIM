@@ -71,6 +71,7 @@ class ContractResources(unittest.TestCase):
         validator.validate(good)
         for bad in ({**good, 'requestId': 'not-supported'}, {**good, 'protocolVersion': '2'},
                     {**good, 'password': 'short'}, {**good, 'username': 'has space'},
+                    {**good, 'username': 'demo-user\n'},
                     {key: value for key, value in good.items() if key != 'deviceId'}):
             self.assertFalse(validator.is_valid(bad))
         with self.assertRaises(Exception):

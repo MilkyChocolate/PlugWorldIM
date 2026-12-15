@@ -550,7 +550,7 @@
               "type": "string",
               "minLength": 3,
               "maxLength": 64,
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])"
             }
           }
         ]
@@ -583,7 +583,7 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 64,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])"
           },
           "displayName": {
             "type": "string",
@@ -605,7 +605,7 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 64,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])"
           },
           "password": {
             "type": "string",
@@ -636,7 +636,7 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 64,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])"
           },
           "password": {
             "type": "string",

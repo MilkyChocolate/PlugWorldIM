@@ -231,6 +231,7 @@ class HttpIntegration(deployment.DeploymentIntegration):
                 ({**login, 'protocolVersion': 1}, 400, 'VALIDATION_FAILED'),
                 ({**login, 'clientType': 'WEB'}, 400, 'VALIDATION_FAILED'),
                 ({**login, 'requestId': uid()}, 400, 'VALIDATION_FAILED'),
+                ({**login, 'username': 'validname\n'}, 400, 'VALIDATION_FAILED'),
                 ('{"username":"first","username":"second"}', 400, 'VALIDATION_FAILED'),
                 ('{} {}', 400, 'VALIDATION_FAILED')):
             result = self.api('auth', '/v1/auth/login', 'POST', '/v1/auth/login', expected, body, actor=None)
