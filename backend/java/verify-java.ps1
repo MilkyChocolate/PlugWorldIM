@@ -12,7 +12,9 @@ $target = Join-Path $PSScriptRoot 'target'
 $pom = Join-Path $PSScriptRoot 'pom.xml'
 $common = @('-B', '-ntp', '-f', $pom, "-Dnats.server=$natsPath", '-DfailIfNoTests=true')
 
-& $mvnPath @common '-Dtest=*Test,NatsRevocationIT,NatsMessageIT' clean verify
+$natsSuites = @('NatsRevocationIT', 'NatsMessageIT', 'NatsMessagePublisherIT')
+$selection = (@('*Test') + $natsSuites) -join ','
+& $mvnPath @common "-Dtest=$selection" clean verify
 if ($LASTEXITCODE -ne 0) { throw "Java verification failed ($LASTEXITCODE)." }
 
 $jars = @(Get-ChildItem -LiteralPath $target -Filter 'plugworldim-server-*.jar' -File)
@@ -41,8 +43,9 @@ foreach ($report in Get-ChildItem -LiteralPath $reports -Filter 'TEST-*.xml' -Fi
     $counts.Add($name, $ran)
     $total += $ran
 }
-foreach ($required in 'AuthPostgresTest', 'RoleAssemblyTest', 'SyncEntryTest', 'MessageEntryTest',
-                      'CoreOutboxWiringTest', 'NatsRevocationIT', 'NatsMessageIT', 'PackagedRolesIT') {
+$requiredSuites = @('AuthPostgresTest', 'RoleAssemblyTest', 'SyncEntryTest', 'MessageEntryTest',
+                    'CoreOutboxWiringTest', 'PackagedRolesIT') + $natsSuites
+foreach ($required in $requiredSuites) {
     if (-not $counts.Contains("io.github.milkychocolate.plugworldim.$required")) {
         throw "Missing required test report for $required."
     }
