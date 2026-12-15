@@ -1,3 +1,4 @@
+
 package io.github.milkychocolate.plugworldim;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -11,7 +12,6 @@ import java.net.URI;
 import java.net.http.*;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.concurrent.atomic.AtomicBoolean;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -90,11 +90,21 @@ class SyncEntryTest {
                     input.replace("\"0\"", "\"" + cursor.encode(UUID.randomUUID(), 9) + "\""))) {
                 request("user", invalid, token, 400);
             }
-            if (core.getBeansOfType(SyncHttp.Queries.class).isEmpty()) {
-                request("user", input, token, 503);
-                request("user", input.replace(":100", ":1e9999"), token, 503);
-                request("conversation", history, token, 503);
-            }
+
+            // PW-07: exercise the real default queries before injecting transport failures.
+            assertThat(core.getBeansOfType(SyncHttp.Queries.class)).hasSize(1);
+            assertThat(core.getBean(SyncHttp.Queries.class)).isInstanceOf(SyncService.class);
+            var empty = request("user", input, token, 200);
+            assertThat(empty.path("events").isArray()).isTrue();
+            assertThat(empty.path("events").size()).isZero();
+            assertThat(empty.path("nextCursor").asText()).isEqualTo("0");
+            assertThat(empty.path("hasMore").asBoolean()).isFalse();
+            request("user", input.replace(":100", ":1e9999"), token, 200);
+            var missing = input.replace("\"0\"", "\"" + cursor.encode(user.userId(), 9) + "\"");
+            request("user", missing, token, 400);
+            assertThat(request("conversation", history, token, 403).at("/error/code").asText())
+                    .isEqualTo("AUTHORIZATION_DENIED");
+
             // Force failures independently of whether the production query bean has landed.
             core.registerBean("failingQueries", SyncHttp.Queries.class, () -> new SyncHttp.Queries() {
                 public SyncHttp.UserPage user(String bearer, SyncRequest.User decoded, long position) {
@@ -102,6 +112,7 @@ class SyncEntryTest {
                     assertThat(decoded.limit()).isEqualTo(100);
                     throw new IllegalStateException("private-error");
                 }
+
                 public SyncHttp.ConversationPage conversation(String bearer, SyncRequest.Conversation decoded) {
                     assertThat(decoded.afterSeq()).isEqualTo(Long.MAX_VALUE);
                     assertThat(decoded.limit()).isEqualTo(100);
@@ -131,44 +142,36 @@ class SyncEntryTest {
             var positions = db.queryForList("SELECT cursor_id FROM user_sync_events WHERE user_id=? ORDER BY cursor_id",
                     Long.class, alice.userId());
             assertThat(positions).hasSize(2);
-            boolean fixture = core.getBeansOfType(SyncHttp.Queries.class).isEmpty();
-            if (fixture) {
-                // Test only. Use committed rows until the default Core supplies its own Queries.
-                var events = db.query("SELECT payload::text FROM user_sync_events WHERE user_id=? ORDER BY cursor_id",
-                        (rs, row) -> rs.getString(1), alice.userId());
-                var pages = new ArrayList<SyncHttp.UserPage>();
-                for (int i = 0; i < events.size(); i++) {
-                    var event = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(events.get(i));
-                    var next = cursor.encode(alice.userId(), positions.get(i));
-                    pages.add(new SyncHttp.UserPage(List.of(event.put("cursor", next)), next, i == 0));
-                }
-                var message = Map.of("messageId", saved.messageId(), "requestId", saved.requestId(),
-                        "conversationId", chat, "senderId", saved.senderId(), "seq", saved.seq(),
-                        "createdAt", saved.createdAt().toString(), "content", Map.of("kind", "TEXT", "text", saved.text()));
-                core.getBeanFactory().registerSingleton("committedPages", new SyncHttp.Queries() {
-                    private final AtomicBoolean failOnce = new AtomicBoolean(true);
 
-                    public SyncHttp.UserPage user(String bearer, SyncRequest.User input, long position) {
-                        assertThat(auth.authenticate(bearer).userId()).isEqualTo(alice.userId().toString());
-                        assertThat(input.limit()).isOne();
-                        assertThat(position).isIn(0L, positions.getFirst());
-                        if (position != 0 && failOnce.getAndSet(false)) throw new IllegalStateException("private-error");
-                        return pages.get(position == 0 ? 0 : 1);
-                    }
-                    public SyncHttp.ConversationPage conversation(String bearer, SyncRequest.Conversation input) {
-                        assertThat(auth.authenticate(bearer).userId()).isEqualTo(alice.userId().toString());
-                        assertThat(input.conversationId()).isEqualTo(chat);
-                        assertThat(input.afterSeq()).isIn(0L, 1L);
-                        return new SyncHttp.ConversationPage(input.afterSeq() == 0 ? List.of(message) : List.of(), false);
-                    }
-                });
-            }
+            // Never let a test fixture hide missing production query wiring.
+            assertThat(core.getBeansOfType(SyncHttp.Queries.class)).hasSize(1);
+            assertThat(core.getBean(SyncHttp.Queries.class)).isInstanceOf(SyncService.class);
+
             String next = "0";
             for (int i = 0; i < positions.size(); i++) {
                 var pageId = UUID.randomUUID();
                 var input = json.writeValueAsString(Map.of("syncVersion", "1.0", "type", "sync.user.request",
                         "requestId", pageId, "cursor", next, "limit", 1));
-                if (fixture && i == 1) request("user", input, token, 500);
+
+                if (i == 1) {
+                    // A malformed member event is allowed by the current schema. It is the
+                    // lookahead row here; the whole page must fail without a new cursor.
+                    long bad = db.queryForObject("""
+                            INSERT INTO user_sync_events(user_id,event_type,payload)
+                            VALUES(?,'membership.changed',CAST(? AS jsonb)) RETURNING cursor_id
+                            """, Long.class, alice.userId(), json.writeValueAsString(Map.of(
+                            "kind", "membership.changed", "eventId", UUID.randomUUID(),
+                            "subjectId", chat, "revision", 1)));
+                    try {
+                        assertThat(request("user", input, token, 500).path("requestId").asText())
+                                .isEqualTo(pageId.toString());
+                    } finally {
+                        assertThat(db.update("DELETE FROM user_sync_events WHERE user_id=? AND cursor_id=?",
+                                alice.userId(), bad)).isOne();
+                    }
+                    // Retry the identical input after repairing the isolated fixture.
+                }
+
                 var page = request("user", input, token, 200);
                 assertThat(page.path("requestId").asText()).isEqualTo(pageId.toString());
                 assertThat(page.path("type").asText()).isEqualTo("sync.user.page");
@@ -179,11 +182,21 @@ class SyncEntryTest {
                 next = page.get("nextCursor").textValue();
                 assertThat(next).isEqualTo(page.at("/events/0/cursor").asText());
                 assertThat(cursor.decode(alice.userId(), next)).isEqualTo(positions.get(i));
+
                 if (i == 0) {
                     var other = AuthPostgresTest.access(auth.login("bob", "b-secure-test-password", "pc"));
                     request("user", input.replace("\"0\"", "\"" + next + "\""), other, 400);
                 }
             }
+
+            var exhausted = json.writeValueAsString(Map.of("syncVersion", "1.0", "type", "sync.user.request",
+                    "requestId", UUID.randomUUID(), "cursor", next, "limit", 1));
+            var empty = request("user", exhausted, token, 200);
+            assertThat(empty.path("events").isArray()).isTrue();
+            assertThat(empty.path("events").size()).isZero();
+            assertThat(empty.path("nextCursor").asText()).isEqualTo(next);
+            assertThat(empty.path("hasMore").asBoolean()).isFalse();
+
             var history = json.writeValueAsString(Map.of("syncVersion", "1.0", "type", "sync.conversation.request",
                     "requestId", id, "conversationId", chat, "afterSeq", 0, "limit", 1));
             var page = request("conversation", history, token, 200);
@@ -196,10 +209,13 @@ class SyncEntryTest {
             assertThat(page.at("/messages/0/messageId").asText()).isEqualTo(saved.messageId().toString());
             assertThat(page.at("/messages/0/content/text").asText()).isEqualTo(saved.text());
             assertThat(page.at("/messages/0/seq").asLong()).isOne();
+
             var end = request("conversation", history.replace("\"afterSeq\":0", "\"afterSeq\":1")
                     .replace(id.toString(), UUID.randomUUID().toString()), token, 200);
             assertThat(end.get("messages").isEmpty()).isTrue();
             assertThat(end.get("hasMore").booleanValue()).isFalse();
+            assertThat(request("conversation", history.replace("\"afterSeq\":0", "\"afterSeq\":9223372036854775808"),
+                    token, 200).path("messages").size()).isZero();
         });
     }
 }

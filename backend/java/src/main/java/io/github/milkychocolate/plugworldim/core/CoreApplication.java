@@ -7,6 +7,7 @@ import io.github.milkychocolate.plugworldim.config.NatsConfiguration;
 import io.github.milkychocolate.plugworldim.core.im.RevocationPublisher;
 import io.github.milkychocolate.plugworldim.core.im.RevocationPollingLifecycle;
 import io.github.milkychocolate.plugworldim.core.im.SyncCursor;
+import io.github.milkychocolate.plugworldim.core.im.SyncConfiguration;
 import io.github.milkychocolate.plugworldim.core.im.SyncHttp;
 import org.springframework.boot.autoconfigure.context.LifecycleProperties;
 import io.nats.client.Connection;
@@ -36,7 +37,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @EnableAutoConfiguration(exclude = {DataSourceAutoConfiguration.class, MybatisAutoConfiguration.class})
 @Import({PersistenceConfiguration.class, NatsConfiguration.class, HealthController.class, CoreAuth.class,
         io.github.milkychocolate.plugworldim.core.im.OutboxConfiguration.class, SocialHttp.class, GroupsHttp.class,
-        SyncHttp.class, MessageHttp.class})
+        SyncHttp.class, SyncConfiguration.class, MessageHttp.class})
 @MapperScan(basePackageClasses = UserMapper.class)
 public class CoreApplication {
     @Bean SyncCursor syncCursor(Config config) {

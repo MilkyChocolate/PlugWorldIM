@@ -1,6 +1,6 @@
 # HTTPS 增量同步接线约定
 
-状态：SyncInput、SyncRequest、SyncCursor 为独立组件；HTTP、鉴权、Mapper 查询与客户端持久化尚未接线。对应 #14，需甲乙丙确认集成结果。
+状态：#14 候选实现提供 Core `SyncService`、`SyncMapper` 及两类真实分页查询，并复用已交付的 HTTP、鉴权、SyncInput/SyncRequest/SyncCursor。候选待本机 Maven/PostgreSQL、真实 HTTP 和客户端联调验证；新增失权协议尚未定案。不得将候选视为验收通过。
 
 两个入口均为 HTTPS POST：`/v1/sync/user` 和 `/v1/sync/conversation`。仅通过 Authorization Bearer 传递凭据，不接受 URL/query/body 凭据或查询参数。用户身份由当前有效会话取得，不能信任请求中的用户 ID。
 
@@ -18,7 +18,7 @@
 
 入口依次拒绝查询参数/无法解析的 JSON、执行鉴权，再验证版本、结构、游标及成员权限。SyncRequest 负责鉴权后的结构和数值验证，不负责 HTTP 处理。未知字符串版本为 426 / PROTOCOL_VERSION_UNSUPPORTED；其他格式错误为 400 / VALIDATION_FAILED。
 
-JSON 解码器必须保留数值精度（BigInteger/BigDecimal 或精确整数类型），不能先转 Double。SyncInput 只能规范化数字并限制输出缓冲区，不能替代完整 JSON 语法、重复键、尾随内容和总输入大小校验。相关入口接线及完整 JSON 解析测试仍 NOT_RUN。
+JSON 解码器必须保留数值精度（BigInteger/BigDecimal 或精确整数类型），不能先转 Double。SyncInput 只能规范化数字并限制输出缓冲区，不能替代完整 JSON 语法、重复键、尾随内容和总输入大小校验。既有 HTTP 严格解析测试由 SyncEntryTest 覆盖；本候选的复测仍 NOT_RUN。
 
 ## 用户分页
 
@@ -30,20 +30,26 @@ JSON 解码器必须保留数值精度（BigInteger/BigDecimal 或精确整数�
 {"kind":"membership.changed","subjectId":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","userId":"cccccccc-cccc-4ccc-8ccc-cccccccccccc","revision":1,"eventId":"dddddddd-dddd-4ddd-8ddd-dddddddddddd","cursor":"服务器签发的不透明令牌"}
 ```
 
-客户端按（当前账号、kind、conversationId、受影响成员 userId）比较成员版本，按（当前账号、eventId）去重，不比较同一会话中不同成员的 revision。新版本触发重新读取有权访问的成员快照；快照分页拉齐并校验成功后，整页数据和用户游标同事务提交。缺少标识、授权或快照校验失败时保留先前游标。此处确认响应契约，数据库投影、HTTP 与客户端联调尚未实现；丙可据此写入含受影响 userId 的成员事件，无需新增迁移。
+客户端按（当前账号、kind、conversationId、受影响成员 userId）比较成员版本，按（当前账号、eventId）去重，不比较同一会话中不同成员的 revision。新版本触发重新读取有权访问的成员快照；快照分页拉齐并校验成功后，整页数据和用户游标同事务提交。缺少标识、授权或快照校验失败时保留先前游标。此处确认响应契约；候选查询已投影该字段，数据库与 HTTP 复测、客户端联调尚待执行。丙的既有 writer 无需重复实现或新增迁移。
 
 初始 cursor 为字符串 `0`；其余为服务器签发并绑定用户的令牌。SyncRequest 仅检查字符串长度 1–256，随后必须调用 SyncCursor 核验签名/归属，并在数据库确认事件存在。客户端不得解析或比较游标大小。
 
-每页最多 effectiveLimit 个事件，额外读取一条以判断 hasMore。非空页 nextCursor 等于最后一个事件的 cursor；空页保留输入 cursor，hasMore=false。必须保证已提交事件前缀稳定，不能只依赖全局递增 ID 而跳过并发晚提交的事件。
+每页最多 effectiveLimit 个事件，额外读取一条以判断 hasMore。非空页 nextCursor 等于最后一个事件的 cursor；空页保留输入 cursor，hasMore=false。必须保证已提交事件前缀稳定，不能只依赖全局递增 ID 而跳过并发晚提交的事件。候选读侧使用 READ COMMITTED，在独立语句锁定当前用户并重验会话后，再确认输入游标属于该用户的可同步事件、查询有序前缀；writer 必须在分配该用户游标前取得相同锁。探测行也接受严格校验，探测行损坏时整页失败。
+
+**待定失权边界：** 当前 1.0 SDK 严格拒绝额外事件字段，候选未增加 `access=REVOKED` 或新业务码。对于已失去访问权的 conversation.changed / membership.changed（包含探测行），候选整页返回现有通用服务失败，不返回事件或推进后的游标；这只是保守阻塞，不是完整失权恢复。甲乙丙须确认可区分的确定失权信号、快照竞态、原子清理及复权，再解除该阻塞。临时故障不能推断为确定失权。
 
 ## 会话分页
 
 返回字段为 syncVersion、type=sync.conversation.page、requestId、conversationId、messages、hasMore。每条消息包含 conversationId、seq、messageId、senderId、requestId、createdAt、content。
 
-核验当前成员资格，不存在或无权访问的会话统一返回 403 / AUTHORIZATION_DENIED。消息从 afterSeq 后按连续序号返回，缺口应明确失败，不能返回伪成功页。超过当前已提交头部时返回空页且 hasMore=false；下一页使用本页最后一个 seq。
+核验当前成员资格，不存在或无权访问的会话统一返回 403 / AUTHORIZATION_DENIED。消息从 afterSeq 后按连续序号返回，缺口应明确失败，不能返回伪成功页。超过当前已提交头部时返回空页且 hasMore=false；下一页使用本页最后一个 seq。候选以用户锁 → 会话行锁的顺序锁定当前授权与 `next_seq`，已提交头部为 `next_seq - 1`；按头部计算应读数量（含探测行），逐条校验连续序号，不将查询 requestId 覆盖消息原始 requestId。
 
 ## 响应与客户端事务
 
 成功与规范错误回显合法的请求 requestId；无法解析或非法 ID 时入口生成新的 UUID。响应设置 Cache-Control: no-store，不含凭据。未知服务错误正常失败，不伪造空页、错误码或推进游标。
 
 甲的客户端应在同一个本地事务内保存整页数据和连续进度；失败则一起回滚。按 hasMore 继续拉取直到终止页，不设置任意总页数上限。重复页不产生重复消息。上述分页、权限与原子写入均待真实数据库及客户端联调验证。
+
+## 候选验证与 HTTP 文档
+
+候选 OpenAPI 位于 `contracts/http/sync.openapi.json`，仅描述当前 1.0 查询和既有错误映射，不代表正式失权契约或 Swagger UI 已接入。`SyncPagesTest`、`SyncPostgresTest` 与 `SyncEntryTest` 需本机执行；甲负责 SDK/桌面恢复，乙负责公共装配/CI 确认，丙负责 Swagger 接入。
