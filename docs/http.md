@@ -1,6 +1,6 @@
-# 鉴权、好友、私聊与群 HTTP 用法
+# 鉴权、好友、私聊、群与同步 HTTP 用法
 
-默认入口 `https://localhost:8443`；使用当前部署的 Caddy CA 验证 TLS，见[部署说明](../deploy/README.md)。[Swagger UI](swagger/README.md) 位于 `/docs/`，可切换[鉴权契约](../contracts/http/auth.openapi.json)、[好友契约](../contracts/http/friends.openapi.json)和[群/成员契约](../contracts/http/groups.openapi.json)。选择当前 HTTPS 同源服务器，临时测试端口无需改契约。
+默认入口 `https://localhost:8443`；使用当前部署的 Caddy CA 验证 TLS，见[部署说明](../deploy/README.md)。[Swagger UI](swagger/README.md) 位于 `/docs/`，可切换[鉴权契约](../contracts/http/auth.openapi.json)、[好友契约](../contracts/http/friends.openapi.json)、[群/成员契约](../contracts/http/groups.openapi.json)和[同步契约](../contracts/http/sync.openapi.json)。选择当前 HTTPS 同源服务器，临时测试端口无需改契约。
 
 先经 `POST /v1/auth/register` 注册三个独立测试账号 A、B、C；字段为 username、password、displayName，201 返回 user，不自动登录。经 `POST /v1/auth/login` 登录，字段为 username、password、clientType=`DESKTOP`、deviceId、protocolVersion=`1`、clientVersion。保存登录响应 tokens.accessToken 和 session.userId；登录响应没有 user。业务请求用 `Authorization: Bearer <accessToken>`，不得把凭据放入 URL、示例文件或日志。鉴权实现由乙维护，本轮契约据当前实现整理，乙已在 PR #80 完成源码与契约静态对照，确认六项接口及错误边界一致。
 
@@ -39,7 +39,20 @@ tokens 中两个 ExpiresInSeconds 来自部署配置（默认 access 900 秒、r
 
 Gateway、上游连接或数据库不可用时，客户端可能先收到基础设施 5xx，例如 Gateway 的上游请求超时先于 Core 数据库失败响应。这类响应可能没有规范业务错误结构、Cache-Control 或原操作 requestId，不能据此推断 Core 是否已绑定请求或事务是否回滚。客户端仍保留原始 requestId 和目标集合重试，恢复后核对原始结果；不能从非规范错误里生成新操作，也不能把它当成功或空结果。正常到达业务适配器的契约拒绝仍遵守上述结构、no-store 与绑定回显规则。
 
-成员分页每页重新鉴权；游标只定位，不授予权限。边界必须当前可见且活跃，否则 400，重新从头扫描。每页是当前提交视图，不是跨页冻结快照；游标前的并发写入需要后续完整刷新，不能丢弃扫描中的失效通知，也不能把终页视为未来写入已同步。旧事件排队后失权的显式信号与安全推进同步 cursor 仍由 [#14](https://github.com/MilkyChocolate/PlugWorldIM/issues/14) 跟踪，本文件不编造该信号。
+成员分页每页重新鉴权；游标只定位，不授予权限。边界必须当前可见且活跃，否则 400，重新从头扫描。每页是当前提交视图，不是跨页冻结快照；游标前的并发写入需要后续完整刷新，不能丢弃扫描中的失效通知，也不能把终页视为未来写入已同步。旧事件排队后失权按已确认的 sync 1.0 限制处理，详见下节。
+
+## 增量同步与消息历史
+
+正式 OpenAPI 由丁在 [#85](https://github.com/MilkyChocolate/PlugWorldIM/pull/85) 交付，详细语义见 [同步约定](sync.md)。两项 POST 均需当前有效 Bearer，无 query；请求固定 syncVersion="1.0"，requestId 为 UUID，limit 为正整数并由服务端封顶 100。
+
+| 操作 | 输入与成功结果 | 分页 |
+| --- | --- | --- |
+| POST /v1/sync/user | type=sync.user.request、cursor；200 events、nextCursor、hasMore | 首次 cursor="0"；续页使用上一成功页的 nextCursor，游标不透明且绑定账号 |
+| POST /v1/sync/conversation | type=sync.conversation.request、conversationId、afterSeq；200 messages、hasMore | 首次 afterSeq=0，续页使用已提交的连续 seq；消息保留原始发送 requestId |
+
+当前有效群成员可以读取完整历史（包括入群前及离群期间）；非成员、已退出成员和失效会话拒绝在线访问。普通 403/503、快照缺项不是永久失权；失败页不推进游标或本地连续进度，不静默跳过，不承诺离线撤权。明确失权、独立成员移除、自动复权延期。成功及 Core 规范错误带 no-store；400、401、403、426、503 按正式契约处理，Core 通用 500 仅返回 requestId，Gateway 超 65536 字节返回 413（可为空 body）。基础设施错误不保证规范 JSON。
+
+Swagger 使用 Sync 文档的 Try it out 调用两项实际接口。使用合成测试账号、已有合法会话 UUID、初始游标 "0" 及 afterSeq=0；后续只复制服务端签发的游标与连续序号。统一 HTTP 验证入口包含四份契约的静态资源、同步分页及授权拒绝用例，交组长统一联调。
 
 ## 调用与交接样例
 
@@ -77,3 +90,4 @@ A 先加 B、C 为好友，只邀请 B 建群。此时 C 的 GET /v1/conversatio
 5. Before inviting C, use C's token to show HTTP 403 for member changes and absence from the snapshot.
 6. Invite C with a new request ID, list all pages, and show A, B and C exactly once for this group.
 7. Show a structural rejection with a new tracking ID and a bound rejection echoing the original ID. Explain why retries retain the original operation ID.
+8. Select Sync and authorize the current member. Query user events from cursor "0" and continue with the returned nextCursor; query conversation history from afterSeq=0 with limit=1 and continue with the last sequence. Show rejection for a non-member and complete history after joining.

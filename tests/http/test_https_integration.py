@@ -6,8 +6,10 @@ import importlib.util
 import json
 import secrets
 import sys
+import time
 import unittest
 import uuid
+from websockets.sync.client import connect
 from contract_support import ROOT, document, validate_response
 
 spec = importlib.util.spec_from_file_location('deployment_fixture', ROOT / 'tests/deploy/test_deploy_integration.py')
@@ -25,7 +27,7 @@ class HttpIntegration(deployment.DeploymentIntegration):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.docs = {name: document(name) for name in ('auth', 'friends', 'groups')}
+        cls.docs = {name: document(name) for name in ('auth', 'friends', 'groups', 'sync')}
         cls.accounts = {}
         prefix = 'http' + secrets.token_hex(7)
         password = secrets.token_urlsafe(30)
@@ -76,7 +78,7 @@ class HttpIntegration(deployment.DeploymentIntegration):
         return result
 
     def test_http_01_local_swagger_and_contract_routes(self):
-        for name in ('auth', 'friends', 'groups'):
+        for name in ('auth', 'friends', 'groups', 'sync'):
             status, headers, raw = self.raw('GET', '/openapi/' + name + '.openapi.json')
             self.assertEqual(200, status)
             self.assertEqual(self.docs[name], json.loads(raw))
@@ -338,8 +340,118 @@ class HttpIntegration(deployment.DeploymentIntegration):
         self.assertEqual(12, self.events(self.group))
 
 
+    def test_http_09_sync_history_pagination_and_rejections(self):
+        a, b, c = (self.accounts[label] for label in ('alice', 'bob', 'carol'))
+        for target in (b, c):
+            status, _, _ = self.raw('PUT', '/v1/friends/' + target['id'], token=a['token'])
+            self.assertIn(status, (200, 201))
+        created = self.api('groups', '/v1/groups', 'POST', '/v1/groups', 201,
+                           {'requestId': uid(), 'memberUserIds': [b['id']]})
+        group = created['conversationId']
+        user_path = '/v1/sync/user'
+        history_path = '/v1/sync/conversation'
+
+        def sync_user(cursor='0', actor='carol', expected=200, **changes):
+            body = {'syncVersion': '1.0', 'type': 'sync.user.request',
+                    'requestId': uid(), 'cursor': cursor, 'limit': 1, **changes}
+            result = self.api('sync', user_path, 'POST', user_path, expected, body, actor=actor)
+            self.assertEqual(body['requestId'], result['requestId'])
+            return result
+
+        def history(after=0, actor='carol', expected=200):
+            body = {'syncVersion': '1.0', 'type': 'sync.conversation.request',
+                    'requestId': uid(), 'conversationId': group, 'afterSeq': after, 'limit': 1}
+            result = self.api('sync', history_path, 'POST', history_path, expected, body, actor=actor)
+            self.assertEqual(body['requestId'], result['requestId'])
+            return result
+
+        # Use the same trusted WSS transport as deployment acceptance to produce real history.
+        sent = []
+        with connect(f'wss://localhost:{self.port}/v1/ws', ssl=self.context,
+                     origin='http://tauri.localhost', proxy=None, open_timeout=10, close_timeout=4) as ws:
+            def frame(kind, payload, expected_type):
+                rid = uid()
+                ws.send(json.dumps({'protocolVersion': '1.0', 'type': kind,
+                                    'requestId': rid, 'payload': payload}))
+                deadline = time.monotonic() + 15
+                while True:
+                    remaining = deadline - time.monotonic()
+                    self.assertGreater(remaining, 0, 'Timed out waiting for WSS acknowledgement')
+                    reply = json.loads(ws.recv(remaining))
+                    if reply.get('type') == 'message.created':
+                        continue
+                    self.assertEqual(expected_type, reply['type'])
+                    self.assertEqual(rid, reply['requestId'])
+                    return rid, reply['payload']
+
+            _, binding = frame('auth.bind', {'accessToken': a['token']}, 'auth.ack')
+            self.assertEqual('bound', binding['status'])
+            for sequence in (1, 2):
+                content = {'kind': 'TEXT', 'text': 'sync history test ' + str(sequence)}
+                rid, ack = frame('message.send', {'conversationId': group, 'content': content},
+                                 'message.ack')
+                self.assertEqual('committed', ack['status'])
+                self.assertEqual(group, ack['conversationId'])
+                self.assertEqual(sequence, ack['seq'])
+                sent.append((rid, ack['messageId'], content))
+
+        self.assertEqual('AUTHORIZATION_DENIED', history(expected=403)['error']['code'])
+        self.api('groups', '/v1/groups/{conversationId}/members', 'POST',
+                 '/v1/groups/' + group + '/members', 200,
+                 {'requestId': uid(), 'memberUserIds': [c['id']]})
+
+        first = history()
+        second = history(after=first['messages'][0]['seq'])
+        self.assertTrue(first['hasMore'])
+        self.assertFalse(second['hasMore'])
+        self.assertEqual([1, 2], [row['seq'] for row in first['messages'] + second['messages']])
+        for page, (rid, mid, content) in zip((first, second), sent):
+            self.assertEqual(1, len(page['messages']))
+            message = page['messages'][0]
+            self.assertEqual(group, message['conversationId'])
+            self.assertEqual(a['id'], message['senderId'])
+            self.assertEqual((rid, mid, content),
+                             (message['requestId'], message['messageId'], message['content']))
+        self.assertEqual(first['messages'], history()['messages'])
+        empty = history(after=2)
+        self.assertEqual([], empty['messages'])
+        self.assertFalse(empty['hasMore'])
+
+        cursor, seen, events = '0', set(), []
+        while True:
+            page = sync_user(cursor)
+            self.assertLessEqual(len(page['events']), 1)
+            if page['events']:
+                event = page['events'][0]
+                self.assertNotIn(event['eventId'], seen)
+                self.assertNotEqual(cursor, event['cursor'])
+                seen.add(event['eventId'])
+                events.append(event)
+                self.assertEqual(event['cursor'], page['nextCursor'])
+            else:
+                self.assertFalse(page['hasMore'])
+                self.assertEqual(cursor, page['nextCursor'])
+            cursor = page['nextCursor']
+            if not page['hasMore']:
+                break
+        self.assertTrue(any(event['kind'] == 'membership.changed'
+                            and event['subjectId'] == group and event['userId'] == c['id']
+                            for event in events))
+        self.assertNotEqual('0', cursor)
+        empty = sync_user(cursor)
+        self.assertEqual([], empty['events'])
+        self.assertEqual(cursor, empty['nextCursor'])
+        self.assertFalse(empty['hasMore'])
+        for result, code in ((sync_user(cursor, actor='bob', expected=400), 'VALIDATION_FAILED'),
+                             (sync_user(expected=400, limit=0), 'VALIDATION_FAILED'),
+                             (sync_user(expected=426, syncVersion='2.0'), 'PROTOCOL_VERSION_UNSUPPORTED'),
+                             (sync_user(actor=None, expected=401), 'AUTH_REQUIRED')):
+            self.assertEqual(code, result['error']['code'])
+            self.assertNotIn('nextCursor', result)
+
+
 if __name__ == '__main__':
     own = sorted(name for name in HttpIntegration.__dict__ if name.startswith('test_http_'))
     suite = unittest.TestSuite(HttpIntegration(name) for name in own)
     result = unittest.TextTestRunner(verbosity=2).run(suite)
-    sys.exit(0 if result.wasSuccessful() and result.testsRun == 8 and not result.skipped else 1)
+    sys.exit(0 if result.wasSuccessful() and result.testsRun == 9 and not result.skipped else 1)

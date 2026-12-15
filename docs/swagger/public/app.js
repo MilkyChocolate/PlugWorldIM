@@ -2,7 +2,7 @@
 window.addEventListener("load", () => {
   const selector = document.getElementById("document");
   function showDocument() {
-    // The URL comes exclusively from the three fixed local options, never query parameters.
+    // The URL comes exclusively from the four fixed local options, never query parameters.
     window.ui = SwaggerUIBundle({
       url: selector.value,
       dom_id: "#swagger-ui",
