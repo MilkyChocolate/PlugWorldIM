@@ -11,9 +11,13 @@ import java.net.URI;
 import java.net.http.*;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.context.support.GenericApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
 import static org.assertj.core.api.Assertions.*;
 
 class SyncEntryTest {
@@ -39,7 +43,12 @@ class SyncEntryTest {
         return result;
     }
 
-    @Test void bothRolesValidateBeforeReadingAndNeverSynthesizePages() throws Exception {
+    @FunctionalInterface
+    private interface Scenario {
+        void run(GenericApplicationContext core) throws Exception;
+    }
+
+    private void withRoles(Scenario scenario) throws Exception {
         try (var pg = EmbeddedPostgres.builder().setPort(0).start(); var client = HttpClient.newHttpClient()) {
             http = client;
             CoreOutboxWiringTest.migrate(pg.getPostgresDatabase());
@@ -47,57 +56,150 @@ class SyncEntryTest {
                     "postgresUser", "postgres", "postgresDatabase", "postgres"));
             var file = ConfigTest.write(directory, config);
             try (var core = Main.application(ServiceRole.CORE, Config.read(file.toString()), 0).run()) {
-                var auth = core.getBean(AuthService.class);
-                var user = auth.register("alice", "a-secure-test-password", "Alice");
-                var login = auth.login("alice", "a-secure-test-password", "pc");
-                var token = (String) ((Map<?,?>) login.get("tokens")).get("accessToken");
-                var cursor = core.getBean(SyncCursor.class);
                 config.put("coreUrl", "http://127.0.0.1:" + ((ServletWebServerApplicationContext) core).getWebServer().getPort());
                 var gatewayConfig = Config.read(ConfigTest.write(directory, config).toString());
                 try (var gateway = Main.application(ServiceRole.GATEWAY, gatewayConfig, 0).run()) {
                     base = "http://127.0.0.1:" + ((ServletWebServerApplicationContext) gateway).getWebServer().getPort();
                     assertThat(gateway.getBeansOfType(SyncCursor.class)).isEmpty();
-                    var input = """
-                            {"syncVersion":"1.0","type":"sync.user.request","requestId":"%s","cursor":"0","limit":100}
-                            """.formatted(id);
-                    var history = """
-                            {"syncVersion":"1.0","type":"sync.conversation.request","requestId":"%s",
-                             "conversationId":"%s","afterSeq":9223372036854775808,"limit":1e9999}
-                            """.formatted(id, UUID.randomUUID());
-                    var future = input.replace("\"1.0\"", "\"2.0\"");
-                    assertThat(request("user", future, null, 401).at("/error/code").asText()).isEqualTo("AUTH_REQUIRED");
-                    assertThat(request("user", future, token, 426).path("requestId").asText()).isEqualTo(id.toString());
-                    request("conversation?limit=1", history, null, 400);
-                    request("user", " ".repeat(65537), token, 413);
-                    for (var invalid : List.of(input + "{}", input.replace(":100", ":1.00000000000000001"),
-                            input.replace(":100", ":1e2e3"), input.replace(":100", ":0"), input.replace(":100", ":1,\"limit\":2"),
-                            input.replace("\"0\"", "\"" + cursor.encode(UUID.randomUUID(), 9) + "\""))) {
-                        request("user", invalid, token, 400);
-                    }
-                    request("user", input, token, 503);
-                    request("user", input.replace(":100", ":1e9999"), token, 503);
-                    request("conversation", history, token, 503);
-                    // Inspect the handoff and force query failures without returning fabricated pages.
-                    core.getBeanFactory().registerSingleton("testQueries", new SyncHttp.Queries() {
-                        public SyncHttp.UserPage user(String bearer, SyncRequest.User decoded, long position) {
-                            assertThat(position).isEqualTo(9);
-                            assertThat(decoded.limit()).isEqualTo(100);
-                            throw new IllegalStateException("private-error");
-                        }
-                        public SyncHttp.ConversationPage conversation(String bearer, SyncRequest.Conversation decoded) {
-                            assertThat(decoded.afterSeq()).isEqualTo(Long.MAX_VALUE);
-                            assertThat(decoded.limit()).isEqualTo(100);
-                            throw new ApiFailure(403, "AUTHORIZATION_DENIED", "Conversation unavailable.");
-                        }
-                    });
-                    var signed = input.replace("\"0\"", "\"" + cursor.encode(user.userId(), 9) + "\"");
-                    assertThat(request("user", signed, token, 500).path("requestId").asText()).isEqualTo(id.toString());
-                    assertThat(request("conversation", history, token, 403).at("/error/code").asText())
-                            .isEqualTo("AUTHORIZATION_DENIED");
-                    auth.logout(token);
-                    request("user", input, token, 401);
+                    scenario.run((GenericApplicationContext) core);
                 }
             }
         }
+    }
+
+    @Test void bothRolesValidateBeforeReadingAndNeverSynthesizePages() throws Exception {
+        withRoles(core -> {
+            var auth = core.getBean(AuthService.class);
+            var user = auth.register("alice", "a-secure-test-password", "Alice");
+            var token = AuthPostgresTest.access(auth.login("alice", "a-secure-test-password", "pc"));
+            var cursor = core.getBean(SyncCursor.class);
+            var input = """
+                    {"syncVersion":"1.0","type":"sync.user.request","requestId":"%s","cursor":"0","limit":100}
+                    """.formatted(id);
+            var history = """
+                    {"syncVersion":"1.0","type":"sync.conversation.request","requestId":"%s",
+                     "conversationId":"%s","afterSeq":9223372036854775808,"limit":1e9999}
+                    """.formatted(id, UUID.randomUUID());
+            var future = input.replace("\"1.0\"", "\"2.0\"");
+            assertThat(request("user", future, null, 401).at("/error/code").asText()).isEqualTo("AUTH_REQUIRED");
+            assertThat(request("user", future, token, 426).path("requestId").asText()).isEqualTo(id.toString());
+            request("conversation?limit=1", history, null, 400);
+            request("user", " ".repeat(65537), token, 413);
+            for (var invalid : List.of(input + "{}", input.replace(":100", ":1.00000000000000001"),
+                    input.replace(":100", ":1e2e3"), input.replace(":100", ":0"), input.replace(":100", ":1,\"limit\":2"),
+                    input.replace("\"0\"", "\"" + cursor.encode(UUID.randomUUID(), 9) + "\""))) {
+                request("user", invalid, token, 400);
+            }
+            if (core.getBeansOfType(SyncHttp.Queries.class).isEmpty()) {
+                request("user", input, token, 503);
+                request("user", input.replace(":100", ":1e9999"), token, 503);
+                request("conversation", history, token, 503);
+            }
+            // Force failures independently of whether the production query bean has landed.
+            core.registerBean("failingQueries", SyncHttp.Queries.class, () -> new SyncHttp.Queries() {
+                public SyncHttp.UserPage user(String bearer, SyncRequest.User decoded, long position) {
+                    assertThat(position).isEqualTo(9);
+                    assertThat(decoded.limit()).isEqualTo(100);
+                    throw new IllegalStateException("private-error");
+                }
+                public SyncHttp.ConversationPage conversation(String bearer, SyncRequest.Conversation decoded) {
+                    assertThat(decoded.afterSeq()).isEqualTo(Long.MAX_VALUE);
+                    assertThat(decoded.limit()).isEqualTo(100);
+                    throw new ApiFailure(403, "AUTHORIZATION_DENIED", "Conversation unavailable.");
+                }
+            }, definition -> definition.setPrimary(true));
+            var signed = input.replace("\"0\"", "\"" + cursor.encode(user.userId(), 9) + "\"");
+            assertThat(request("user", signed, token, 500).path("requestId").asText()).isEqualTo(id.toString());
+            assertThat(request("conversation", history, token, 403).at("/error/code").asText())
+                    .isEqualTo("AUTHORIZATION_DENIED");
+            auth.logout(token);
+            request("user", input, token, 401);
+        });
+    }
+
+    @Test void pagesRoundTripThroughGatewayWithCommittedEventsAndMessages() throws Exception {
+        withRoles(core -> {
+            var auth = core.getBean(AuthService.class);
+            var alice = auth.register("alice", "a-secure-test-password", "Alice");
+            var bob = auth.register("bob", "b-secure-test-password", "Bob");
+            var token = AuthPostgresTest.access(auth.login("alice", "a-secure-test-password", "pc"));
+            var chat = core.getBean(Social.class).add(token, bob.userId()).directConversationId();
+            var saved = core.getBean(MessageService.class).send(token,
+                    new Messages.SendRequest(UUID.randomUUID(), chat, "line one\n第二行"));
+            var cursor = core.getBean(SyncCursor.class);
+            var db = new JdbcTemplate(core.getBean(DataSource.class));
+            var positions = db.queryForList("SELECT cursor_id FROM user_sync_events WHERE user_id=? ORDER BY cursor_id",
+                    Long.class, alice.userId());
+            assertThat(positions).hasSize(2);
+            boolean fixture = core.getBeansOfType(SyncHttp.Queries.class).isEmpty();
+            if (fixture) {
+                // Test only. Use committed rows until the default Core supplies its own Queries.
+                var events = db.query("SELECT payload::text FROM user_sync_events WHERE user_id=? ORDER BY cursor_id",
+                        (rs, row) -> rs.getString(1), alice.userId());
+                var pages = new ArrayList<SyncHttp.UserPage>();
+                for (int i = 0; i < events.size(); i++) {
+                    var event = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(events.get(i));
+                    var next = cursor.encode(alice.userId(), positions.get(i));
+                    pages.add(new SyncHttp.UserPage(List.of(event.put("cursor", next)), next, i == 0));
+                }
+                var message = Map.of("messageId", saved.messageId(), "requestId", saved.requestId(),
+                        "conversationId", chat, "senderId", saved.senderId(), "seq", saved.seq(),
+                        "createdAt", saved.createdAt().toString(), "content", Map.of("kind", "TEXT", "text", saved.text()));
+                core.getBeanFactory().registerSingleton("committedPages", new SyncHttp.Queries() {
+                    private final AtomicBoolean failOnce = new AtomicBoolean(true);
+
+                    public SyncHttp.UserPage user(String bearer, SyncRequest.User input, long position) {
+                        assertThat(auth.authenticate(bearer).userId()).isEqualTo(alice.userId().toString());
+                        assertThat(input.limit()).isOne();
+                        assertThat(position).isIn(0L, positions.getFirst());
+                        if (position != 0 && failOnce.getAndSet(false)) throw new IllegalStateException("private-error");
+                        return pages.get(position == 0 ? 0 : 1);
+                    }
+                    public SyncHttp.ConversationPage conversation(String bearer, SyncRequest.Conversation input) {
+                        assertThat(auth.authenticate(bearer).userId()).isEqualTo(alice.userId().toString());
+                        assertThat(input.conversationId()).isEqualTo(chat);
+                        assertThat(input.afterSeq()).isIn(0L, 1L);
+                        return new SyncHttp.ConversationPage(input.afterSeq() == 0 ? List.of(message) : List.of(), false);
+                    }
+                });
+            }
+            String next = "0";
+            for (int i = 0; i < positions.size(); i++) {
+                var pageId = UUID.randomUUID();
+                var input = json.writeValueAsString(Map.of("syncVersion", "1.0", "type", "sync.user.request",
+                        "requestId", pageId, "cursor", next, "limit", 1));
+                if (fixture && i == 1) request("user", input, token, 500);
+                var page = request("user", input, token, 200);
+                assertThat(page.path("requestId").asText()).isEqualTo(pageId.toString());
+                assertThat(page.path("type").asText()).isEqualTo("sync.user.page");
+                assertThat(page.path("events").size()).isOne();
+                assertThat(page.at("/events/0/kind").asText()).isEqualTo(i == 0 ? "friend.changed" : "conversation.changed");
+                assertThat(page.at("/events/0/subjectId").asText()).isEqualTo(chat.toString());
+                assertThat(page.get("hasMore").booleanValue()).isEqualTo(i == 0);
+                next = page.get("nextCursor").textValue();
+                assertThat(next).isEqualTo(page.at("/events/0/cursor").asText());
+                assertThat(cursor.decode(alice.userId(), next)).isEqualTo(positions.get(i));
+                if (i == 0) {
+                    var other = AuthPostgresTest.access(auth.login("bob", "b-secure-test-password", "pc"));
+                    request("user", input.replace("\"0\"", "\"" + next + "\""), other, 400);
+                }
+            }
+            var history = json.writeValueAsString(Map.of("syncVersion", "1.0", "type", "sync.conversation.request",
+                    "requestId", id, "conversationId", chat, "afterSeq", 0, "limit", 1));
+            var page = request("conversation", history, token, 200);
+            assertThat(page.path("requestId").asText()).isEqualTo(id.toString());
+            assertThat(page.path("type").asText()).isEqualTo("sync.conversation.page");
+            assertThat(page.path("conversationId").asText()).isEqualTo(chat.toString());
+            assertThat(page.path("messages").size()).isOne();
+            assertThat(page.at("/messages/0/requestId").asText()).isEqualTo(saved.requestId().toString());
+            assertThat(page.at("/messages/0/senderId").asText()).isEqualTo(alice.userId().toString());
+            assertThat(page.at("/messages/0/messageId").asText()).isEqualTo(saved.messageId().toString());
+            assertThat(page.at("/messages/0/content/text").asText()).isEqualTo(saved.text());
+            assertThat(page.at("/messages/0/seq").asLong()).isOne();
+            var end = request("conversation", history.replace("\"afterSeq\":0", "\"afterSeq\":1")
+                    .replace(id.toString(), UUID.randomUUID().toString()), token, 200);
+            assertThat(end.get("messages").isEmpty()).isTrue();
+            assertThat(end.get("hasMore").booleanValue()).isFalse();
+        });
     }
 }
