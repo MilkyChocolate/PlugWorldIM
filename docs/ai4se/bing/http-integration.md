@@ -42,6 +42,18 @@ requestId 按是否解析绑定区分；绑定前拒绝产生跟踪 UUID，绑�
 
 修复候选 Bootstrap 与 Java CI 均成功，基础 272 索引路径通过。后续只补验证记录与历史证据索引，不改变已测运行输入；最终 head 的 CI 在 PR 单独核对。PR #74 保持 Draft，#26 未关闭，尚未合并或在合并后的 main 复测；#14 的失权旧事件/读侧交付继续按 Issue 跟踪。
 
+## 鉴权文档续作（2026-12-15）
+
+负责人要求继续 #26，主代理安排一个执行代理整理鉴权 OpenAPI 并接入现有本地 Swagger；主代理管理 Git、分支、PR 和最终验收。实现提示要求“以当前实现为准”“只新增鉴权文档/本地资源白名单挂载/对应真实测试，不改任何 Java、SDK、sync 契约”，并明确实际 Docker HTTPS 由主代理统一执行。
+
+执行代理逐项核对当前 CoreAuth、AuthService、Tokens、Config、Gateway 和鉴权测试，新增独立 auth.openapi.json：六项操作覆盖注册、登录、原生刷新、退出、资料和精确搜索。AI 依据代码纠正了旧用法中“登录返回 user.userId”的说法，实际为 session.userId；refresh 仅轮换 refresh、不修改 session epoch，旧的未过期 access 继续有效，同秒 access 字符串可能相同，测试不强求不同。退出为无 body 的 204，重复退出拒绝，不伪装成幂等 204。
+
+实现中自查并经主代理同时核对发现：超过 65536 字节的请求会由 Gateway 先返回空 413，不是 CoreAuth 的规范 400。静态契约与真实 HTTPS 测试据此区分网关早期拒绝、规范业务拒绝和不保证 JSON/header 的基础设施 5xx，没有为通过测试修改 Java。错误 requestId 为服务端新跟踪 UUID，无客户端操作身份；不能复用 Groups 的绑定回显断言。未对未实现的 query/body 拒绝规则作出承诺。
+
+Swagger 增加固定的鉴权文档选项、精确 Caddy 路由及单文件只读挂载，保留原本的同源限制、禁用外部 validator 和持久授权设置；没有扩大为整个仓库静态服务。新增 HTTPS 用例使用独立临时账号，避免替换好友/群验收账号的会话。覆盖精确搜索、错误设备、refresh 一次性重放、登录替换、旧 access 状态、退出、请求字段及 413 边界；不宣称测试了实际 access 到期等待、完整同步或安装版客户端。
+
+执行代理实际运行 `python tests/http/test_contracts.py`：5/5 PASS，退出 0，0.066 秒；运行 `python -m py_compile tests/http/test_https_integration.py tests/http/contract_support.py tests/http/test_contracts.py`：退出 0。该语法检查不运行任何服务。新增 HTTPS 八项、浏览器三文档切换及鉴权 Try it out 由主代理后续从干净候选统一运行，目前均为 NOT_RUN；乙的字段/错误边界复核尚待回执。既有 main 的好友/群六项历史成功不累计为本轮鉴权通过。
+
 ## 交付
 
 提交与 Draft PR 由主代理补充到 #26；尚未合并，#26 未完成。用法与英文演示见 [HTTP 文档](../../http.md)。后续补实际命令、退出码、测试数、失败及复测；私密配置、证书、原始日志不作为公开证据上传。

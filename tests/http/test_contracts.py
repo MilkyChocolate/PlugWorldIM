@@ -9,7 +9,7 @@ from contract_support import ROOT, document, resolve, validate_response
 
 class ContractResources(unittest.TestCase):
     def test_self_contained_schemas_and_operations(self):
-        expected = {'friends': 2, 'groups': 3}
+        expected = {'auth': 6, 'friends': 2, 'groups': 3}
         for name, count in expected.items():
             doc = document(name)
             self.assertEqual('3.1.0', doc['openapi'])
@@ -49,13 +49,38 @@ class ContractResources(unittest.TestCase):
         html = (folder / 'index.html').read_text(encoding='utf-8')
         self.assertNotIn('https://', html)
         self.assertIn('/openapi/friends.openapi.json', html)
+        self.assertIn('/openapi/auth.openapi.json', html)
         self.assertIn('/openapi/groups.openapi.json', html)
         js = (folder / 'app.js').read_text(encoding='utf-8')
         self.assertIn('validatorUrl: null', js)
         self.assertIn('persistAuthorization: false', js)
         self.assertIn('queryConfigEnabled: false', js)
 
+    def test_auth_security_and_request_boundaries(self):
+        doc = document('auth')
+        public = ('/v1/auth/register', '/v1/auth/login', '/v1/auth/refresh/native')
+        for path, item in doc['paths'].items():
+            for operation in item.values():
+                self.assertEqual([] if path in public else [{'bearerAuth': []}],
+                                 operation.get('security', doc['security']))
+        validate_response(doc, '/v1/auth/logout', 'POST', 204, None)
+        self.assertNotIn('content', doc['paths']['/v1/auth/logout']['post']['responses']['204'])
+        validator = Draft202012Validator(resolve(doc['components']['schemas']['LoginRequest'], doc))
+        good = {'username': 'demo-user', 'password': 'long-test-password', 'clientType': 'DESKTOP',
+                'deviceId': 'demo-pc', 'clientVersion': 'test', 'protocolVersion': '1'}
+        validator.validate(good)
+        for bad in ({**good, 'requestId': 'not-supported'}, {**good, 'protocolVersion': '2'},
+                    {**good, 'password': 'short'}, {**good, 'username': 'has space'},
+                    {key: value for key, value in good.items() if key != 'deviceId'}):
+            self.assertFalse(validator.is_valid(bad))
+        with self.assertRaises(Exception):
+            validate_response(doc, '/v1/auth/login', 'POST', 200, {'user': {}})
+        with self.assertRaises(AssertionError):
+            validate_response(doc, '/v1/auth/refresh/native', 'POST', 401,
+                              {'requestId': '10000000-0000-4000-8000-000000000001',
+                               'error': {'code': 'AUTH_INVALID_CREDENTIALS', 'message': 'Invalid.'}})
+
 
 if __name__ == '__main__':
     result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(ContractResources))
-    raise SystemExit(0 if result.wasSuccessful() and result.testsRun == 4 and not result.skipped else 1)
+    raise SystemExit(0 if result.wasSuccessful() and result.testsRun == 5 and not result.skipped else 1)

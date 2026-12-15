@@ -25,7 +25,7 @@ class HttpIntegration(deployment.DeploymentIntegration):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.docs = {name: document(name) for name in ('friends', 'groups')}
+        cls.docs = {name: document(name) for name in ('auth', 'friends', 'groups')}
         cls.accounts = {}
         prefix = 'http' + secrets.token_hex(7)
         password = secrets.token_urlsafe(30)
@@ -54,6 +54,10 @@ class HttpIntegration(deployment.DeploymentIntegration):
         status, headers, raw = self.raw(method, path, body, credential)
         self.assertEqual(expected, status, '%s %s' % (method, path.split('?')[0]))
         self.assertEqual('no-store', headers.get('cache-control'))
+        if status == 204:
+            self.assertEqual(b'', raw)
+            validate_response(self.docs[name], template, method, status, None)
+            return None
         self.assertTrue(headers.get('content-type', '').startswith('application/json'))
         result = json.loads(raw)
         validate_response(self.docs[name], template, method, status, result)
@@ -72,7 +76,7 @@ class HttpIntegration(deployment.DeploymentIntegration):
         return result
 
     def test_http_01_local_swagger_and_contract_routes(self):
-        for name in ('friends', 'groups'):
+        for name in ('auth', 'friends', 'groups'):
             status, headers, raw = self.raw('GET', '/openapi/' + name + '.openapi.json')
             self.assertEqual(200, status)
             self.assertEqual(self.docs[name], json.loads(raw))
@@ -163,6 +167,86 @@ class HttpIntegration(deployment.DeploymentIntegration):
         unknown = {'requestId': uid(), 'memberUserIds': [uid()]}
         self.api('groups', '/v1/groups/{conversationId}/members', 'POST', path, 403, unknown)
         self.assertEqual(12, self.events(self.group))
+
+    def test_http_07_auth_lifecycle_and_exact_user_search(self):
+        username = 'auth' + secrets.token_hex(9)
+        password = secrets.token_urlsafe(30)
+        registration = {'username': username.upper(), 'password': password, 'displayName': 'Auth test'}
+        user = self.api('auth', '/v1/auth/register', 'POST', '/v1/auth/register', 201,
+                        registration, actor=None)['user']
+        self.assertEqual(username, user['username'])
+        duplicate = self.api('auth', '/v1/auth/register', 'POST', '/v1/auth/register', 409,
+                             {**registration, 'username': username}, actor=None)
+        self.assertEqual('USERNAME_ALREADY_EXISTS', duplicate['error']['code'])
+        login = {'username': username, 'password': password, **self.client}
+        first = self.api('auth', '/v1/auth/login', 'POST', '/v1/auth/login', 200, login, actor=None)
+        self.assertFalse(first['replacedExistingSession'])
+        self.assertEqual(user['userId'], first['session']['userId'])
+        old_access = first['tokens']['accessToken']
+        def me(token, status=200):
+            return self.api('auth', '/v1/users/me', 'GET', '/v1/users/me', status, actor=None, token=token)
+        self.assertEqual(user, me(old_access)['user'])
+        found = self.api('auth', '/v1/users/search', 'GET', '/v1/users/search?username=' + username.upper(),
+                         200, actor=None, token=old_access)
+        self.assertEqual([user], found['users'])
+        missing = self.api('auth', '/v1/users/search', 'GET', '/v1/users/search?username=missing' + secrets.token_hex(8),
+                           200, actor=None, token=old_access)
+        self.assertEqual([], missing['users'])
+        refresh = {'refreshToken': first['tokens']['refreshToken'], **self.client}
+        mismatch = self.api('auth', '/v1/auth/refresh/native', 'POST', '/v1/auth/refresh/native', 401,
+                            {**refresh, 'deviceId': 'different-device'}, actor=None)
+        self.assertEqual('AUTH_CLIENT_TYPE_MISMATCH', mismatch['error']['code'])
+        renewed = self.api('auth', '/v1/auth/refresh/native', 'POST', '/v1/auth/refresh/native', 200,
+                           refresh, actor=None)
+        self.assertEqual(first['session'], renewed['session'])
+        self.assertFalse(renewed['replacedExistingSession'])
+        self.assertNotEqual(first['tokens']['refreshToken'], renewed['tokens']['refreshToken'])
+        self.assertEqual(user, me(old_access)['user'])
+        replay = self.api('auth', '/v1/auth/refresh/native', 'POST', '/v1/auth/refresh/native', 401,
+                          refresh, actor=None)
+        self.assertEqual('AUTH_REFRESH_REVOKED', replay['error']['code'])
+        second = self.api('auth', '/v1/auth/login', 'POST', '/v1/auth/login', 200, login, actor=None)
+        self.assertTrue(second['replacedExistingSession'])
+        self.assertEqual(first['session']['sessionEpoch'] + 1, second['session']['sessionEpoch'])
+        self.assertNotEqual(first['session']['sessionId'], second['session']['sessionId'])
+        self.assertEqual('AUTH_SESSION_EPOCH_STALE', me(old_access, 401)['error']['code'])
+        revoked_refresh = self.api('auth', '/v1/auth/refresh/native', 'POST', '/v1/auth/refresh/native', 401,
+                                   {**refresh, 'refreshToken': renewed['tokens']['refreshToken']}, actor=None)
+        self.assertEqual('AUTH_REFRESH_REVOKED', revoked_refresh['error']['code'])
+        current = second['tokens']['accessToken']
+        self.api('auth', '/v1/auth/logout', 'POST', '/v1/auth/logout', 204, actor=None, token=current)
+        self.assertEqual('AUTH_SESSION_REVOKED', me(current, 401)['error']['code'])
+        logout_again = self.api('auth', '/v1/auth/logout', 'POST', '/v1/auth/logout', 401,
+                                actor=None, token=current)
+        self.assertEqual('AUTH_SESSION_REVOKED', logout_again['error']['code'])
+        after_logout = self.api('auth', '/v1/auth/refresh/native', 'POST', '/v1/auth/refresh/native', 401,
+                                {**refresh, 'refreshToken': second['tokens']['refreshToken']}, actor=None)
+        self.assertEqual('AUTH_REFRESH_REVOKED', after_logout['error']['code'])
+
+    def test_http_08_auth_rejections_and_tracking_ids(self):
+        login = {'username': 'unknown' + secrets.token_hex(8), 'password': secrets.token_urlsafe(30), **self.client}
+        for body, expected, code in (
+                (login, 401, 'AUTH_INVALID_CREDENTIALS'),
+                ({**login, 'protocolVersion': '2'}, 426, 'PROTOCOL_VERSION_UNSUPPORTED'),
+                ({**login, 'protocolVersion': 1}, 400, 'VALIDATION_FAILED'),
+                ({**login, 'clientType': 'WEB'}, 400, 'VALIDATION_FAILED'),
+                ({**login, 'requestId': uid()}, 400, 'VALIDATION_FAILED'),
+                ('{"username":"first","username":"second"}', 400, 'VALIDATION_FAILED'),
+                ('{} {}', 400, 'VALIDATION_FAILED')):
+            result = self.api('auth', '/v1/auth/login', 'POST', '/v1/auth/login', expected, body, actor=None)
+            self.assertEqual(code, result['error']['code'])
+            uuid.UUID(result['requestId'])
+            if isinstance(body, dict) and 'requestId' in body:
+                self.assertNotEqual(body['requestId'], result['requestId'])
+        for suffix in ('', '?username=abc&username=def', '?username=abc&unknown=1', '?username=bad%20name'):
+            result = self.api('auth', '/v1/users/search', 'GET', '/v1/users/search' + suffix, 400)
+            self.assertEqual('VALIDATION_FAILED', result['error']['code'])
+        for token, code in ((None, 'AUTH_REQUIRED'), ('invalid-test-token', 'AUTH_TOKEN_INVALID')):
+            result = self.api('auth', '/v1/users/me', 'GET', '/v1/users/me', 401, actor=None, token=token)
+            self.assertEqual(code, result['error']['code'])
+        status, _, raw = self.raw('POST', '/v1/auth/login', 'x' * 65537)
+        self.assertEqual(413, status)
+        self.assertEqual(b'', raw)  # Gateway rejects before CoreAuth's canonical handler.
 
     def test_http_04_request_id_binding_boundaries(self):
         b = self.accounts['bob']
@@ -257,4 +341,4 @@ if __name__ == '__main__':
     own = sorted(name for name in HttpIntegration.__dict__ if name.startswith('test_http_'))
     suite = unittest.TestSuite(HttpIntegration(name) for name in own)
     result = unittest.TextTestRunner(verbosity=2).run(suite)
-    sys.exit(0 if result.wasSuccessful() and result.testsRun == 6 and not result.skipped else 1)
+    sys.exit(0 if result.wasSuccessful() and result.testsRun == 8 and not result.skipped else 1)

@@ -22,6 +22,8 @@ PW-00 初始化历史证据见[总索引](../README.md)及实际提交 [e93ad963
 
 ## 后续阶段
 
+- 2026-12-15：[#26 鉴权文档续作](http-integration.md)，按当前 Java 实现原创整理六项鉴权/用户操作并接入本地 Swagger 第三份文档；不改 Java/SDK/同步契约。执行代理静态 5/5、Python 语法检查通过；新增 HTTPS 八项和浏览器鉴权操作由主代理验收，目前 NOT_RUN。乙复核待回执，#26 不提前关闭。后续实际提交与结果由同一 Issue/PR 记录。
+
 - 2026-12-15：[HTTP 文档、Swagger UI 与集成验收 #26](http-integration.md)。[Draft PR #74](https://github.com/MilkyChocolate/PlugWorldIM/pull/74) 提供本地 Swagger UI、契约、静态接线与调用/英文演示。主代理从修复候选 adc5c69 干净归档复跑：静态 4/4、真实 HTTPS 6/6 通过，退出 0；首轮两项失败与修复保留。实际本地浏览器文档切换、HTTPS Try it out 好友请求 200；安装版/同步消费者未冒充完成。AI4SE、Issue TODO 与交接已同步，仍 Draft、未合并。
 
 - 2026-12-14：[六服务部署集成 #22](deployment-integration.md)。PR #60；前阶段六项验收通过。修复 PostgreSQL 提前健康的启动竞态，新增镜像内标准库探针和两角色健康检查；主代理从候选 d116d88 干净归档独立运行八项容器验收，全过，退出 0、244.560 秒，包含 DB 故障恢复和真实 Gateway 改端口。旧 Maven 层缓存中的 62 项不冒充本次重跑。向甲交付 Windows 信任步骤，实际客户端验证归桌面/最终联调，不作为 #22 结单前置。按负责人最新授权由主代理等最终 CI 后合并并复测 main。

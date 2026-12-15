@@ -1,0 +1,846 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "PlugWorldIM Authentication HTTP API",
+    "version": "1.0.0",
+    "description": "Documents current CoreAuth/AuthService via Gateway. JSON request objects allow only listed fields, reject duplicate fields/trailing JSON, require application/json (parameters allowed), and are limited to 65536 raw bytes. String lengths count Unicode code points. Register/login/refresh currently do not validate query keys. Canonical ApiFailure errors use a new server tracking requestId; clients never supply operation requestId. Success bodies have no requestId. Unsupported methods/framework failures are not promised to use the canonical envelope. Access/refresh durations are deployment configuration returned in tokens (defaults 900/2592000 seconds), not fixed token lifetime guarantees. Public operations do not require Bearer even if an Authorization header is supplied. Gateway rejects bodies above 65536 bytes with an empty 413 before CoreAuth. Duplicate Authorization or Content-Type header lines produce a Gateway 400 without the canonical error body/no-store guarantee. Canonical 400 below describes CoreAuth validation only."
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "Current HTTPS deployment origin"
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/v1/auth/register": {
+      "post": {
+        "operationId": "registerUser",
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Register an account",
+        "description": "Username is ASCII, case insensitive and stored lowercase; displayName/password are not trimmed. A duplicate username is 409, including case variants. This does not create a session or issue tokens. No requestId input or idempotency key.",
+        "responses": {
+          "201": {
+            "description": "Success; see operation semantics.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Canonical success and ApiFailure rejection: no-store.",
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Transport, Gateway, database or unexpected failure. Body and no-store/requestId headers are not guaranteed. Never interpret as successful authentication, empty users, or confirmed rollback. Do not retry rotating refresh/login/logout blindly: a lost response may follow a committed state change."
+          },
+          "400": {
+            "description": "Canonical rejection; requestId is a fresh server tracking UUID, never a client operation ID.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Canonical success and ApiFailure rejection: no-store.",
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "x-error-codes": [
+              "VALIDATION_FAILED"
+            ]
+          },
+          "409": {
+            "description": "Canonical rejection; requestId is a fresh server tracking UUID, never a client operation ID.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Canonical success and ApiFailure rejection: no-store.",
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "x-error-codes": [
+              "USERNAME_ALREADY_EXISTS"
+            ]
+          },
+          "413": {
+            "description": "Gateway body exceeds 65536 bytes; empty body, no canonical requestId/no-store guarantee."
+          }
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/login": {
+      "post": {
+        "operationId": "loginDesktop",
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Log in a desktop session",
+        "description": "Exactly one DESKTOP slot per account. Successful login replaces the slot and increments sessionEpoch; replacedExistingSession means the prior slot was ACTIVE. Old access credentials become stale and the old refresh credential is revoked. Repeated login is a new session, not an idempotent replay. userId is in session, not a user object; GET /v1/users/me obtains profile.",
+        "responses": {
+          "200": {
+            "description": "Success; see operation semantics.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Canonical success and ApiFailure rejection: no-store.",
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Transport, Gateway, database or unexpected failure. Body and no-store/requestId headers are not guaranteed. Never interpret as successful authentication, empty users, or confirmed rollback. Do not retry rotating refresh/login/logout blindly: a lost response may follow a committed state change."
+          },
+          "400": {
+            "description": "Canonical rejection; requestId is a fresh server tracking UUID, never a client operation ID.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Canonical success and ApiFailure rejection: no-store.",
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "x-error-codes": [
+              "VALIDATION_FAILED"
+            ]
+          },
+          "401": {
+            "description": "Canonical rejection; requestId is a fresh server tracking UUID, never a client operation ID.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Canonical success and ApiFailure rejection: no-store.",
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "x-error-codes": [
+              "AUTH_INVALID_CREDENTIALS"
+            ]
+          },
+          "426": {
+            "description": "Canonical rejection; requestId is a fresh server tracking UUID, never a client operation ID.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Canonical success and ApiFailure rejection: no-store.",
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "x-error-codes": [
+              "PROTOCOL_VERSION_UNSUPPORTED"
+            ]
+          },
+          "413": {
+            "description": "Gateway body exceeds 65536 bytes; empty body, no canonical requestId/no-store guarantee."
+          }
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/refresh/native": {
+      "post": {
+        "operationId": "refreshDesktop",
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Rotate a native refresh credential",
+        "description": "Uses refreshToken in JSON and matching deviceId, without Bearer authorization. Rotates refresh token and extends refresh expiry; prior refresh token is one-use and replay returns AUTH_REFRESH_REVOKED. Session ID and epoch remain unchanged; old unexpired access tokens remain valid. Same-second new access token may equal the previous token. replacedExistingSession is false. Wrong device returns AUTH_CLIENT_TYPE_MISMATCH without consuming the token. Store refresh credential in OS secure storage; never URL/localStorage/logs.",
+        "responses": {
+          "200": {
+            "description": "Success; see operation semantics.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Canonical success and ApiFailure rejection: no-store.",
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Transport, Gateway, database or unexpected failure. Body and no-store/requestId headers are not guaranteed. Never interpret as successful authentication, empty users, or confirmed rollback. Do not retry rotating refresh/login/logout blindly: a lost response may follow a committed state change."
+          },
+          "400": {
+            "description": "Canonical rejection; requestId is a fresh server tracking UUID, never a client operation ID.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Canonical success and ApiFailure rejection: no-store.",
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "x-error-codes": [
+              "VALIDATION_FAILED"
+            ]
+          },
+          "401": {
+            "description": "Canonical rejection; requestId is a fresh server tracking UUID, never a client operation ID.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Canonical success and ApiFailure rejection: no-store.",
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "x-error-codes": [
+              "AUTH_REFRESH_REVOKED",
+              "AUTH_CLIENT_TYPE_MISMATCH",
+              "AUTH_SESSION_REVOKED"
+            ]
+          },
+          "426": {
+            "description": "Canonical rejection; requestId is a fresh server tracking UUID, never a client operation ID.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Canonical success and ApiFailure rejection: no-store.",
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "x-error-codes": [
+              "PROTOCOL_VERSION_UNSUPPORTED"
+            ]
+          },
+          "413": {
+            "description": "Gateway body exceeds 65536 bytes; empty body, no canonical requestId/no-store guarantee."
+          }
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/logout": {
+      "post": {
+        "operationId": "logoutDesktop",
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Revoke the current session",
+        "description": "Requires one case-sensitive Authorization: Bearer <token> header. No request body or query is required; this adapter does not validate supplied body/query. Commits session revocation and revocation event, then returns 204 with no body. Repeated logout rejects with 401 AUTH_SESSION_REVOKED, not 204. Invalid/expired credentials do not silently succeed.",
+        "responses": {
+          "204": {
+            "description": "Success; see operation semantics.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Canonical success and ApiFailure rejection: no-store.",
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Transport, Gateway, database or unexpected failure. Body and no-store/requestId headers are not guaranteed. Never interpret as successful authentication, empty users, or confirmed rollback. Do not retry rotating refresh/login/logout blindly: a lost response may follow a committed state change."
+          },
+          "401": {
+            "description": "Canonical rejection; requestId is a fresh server tracking UUID, never a client operation ID.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Canonical success and ApiFailure rejection: no-store.",
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "x-error-codes": [
+              "AUTH_REQUIRED",
+              "AUTH_TOKEN_INVALID",
+              "AUTH_TOKEN_EXPIRED",
+              "AUTH_SESSION_REVOKED",
+              "AUTH_SESSION_EPOCH_STALE"
+            ]
+          },
+          "413": {
+            "description": "Gateway body exceeds 65536 bytes; empty body, no canonical requestId/no-store guarantee."
+          }
+        }
+      }
+    },
+    "/v1/users/me": {
+      "get": {
+        "operationId": "getCurrentUser",
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Read current profile",
+        "description": "Requires valid current session. No query/body required; this adapter does not validate supplied query/body. Never returns password hash or refresh credential.",
+        "responses": {
+          "200": {
+            "description": "Success; see operation semantics.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Canonical success and ApiFailure rejection: no-store.",
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Transport, Gateway, database or unexpected failure. Body and no-store/requestId headers are not guaranteed. Never interpret as successful authentication, empty users, or confirmed rollback. Do not retry rotating refresh/login/logout blindly: a lost response may follow a committed state change."
+          },
+          "401": {
+            "description": "Canonical rejection; requestId is a fresh server tracking UUID, never a client operation ID.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Canonical success and ApiFailure rejection: no-store.",
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "x-error-codes": [
+              "AUTH_REQUIRED",
+              "AUTH_TOKEN_INVALID",
+              "AUTH_TOKEN_EXPIRED",
+              "AUTH_SESSION_REVOKED",
+              "AUTH_SESSION_EPOCH_STALE"
+            ]
+          },
+          "413": {
+            "description": "Gateway body exceeds 65536 bytes; empty body, no canonical requestId/no-store guarantee."
+          }
+        }
+      }
+    },
+    "/v1/users/search": {
+      "get": {
+        "operationId": "searchUserByUsername",
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Find one exact username",
+        "description": "Exactly one username query parameter, no unknown or duplicate query keys. Case-insensitive exact match, not prefix/fuzzy search; returns zero or one public profile, potentially self. Validates query before Bearer authentication. No request body required.",
+        "responses": {
+          "200": {
+            "description": "Success; see operation semantics.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Canonical success and ApiFailure rejection: no-store.",
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Transport, Gateway, database or unexpected failure. Body and no-store/requestId headers are not guaranteed. Never interpret as successful authentication, empty users, or confirmed rollback. Do not retry rotating refresh/login/logout blindly: a lost response may follow a committed state change."
+          },
+          "400": {
+            "description": "Canonical rejection; requestId is a fresh server tracking UUID, never a client operation ID.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Canonical success and ApiFailure rejection: no-store.",
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "x-error-codes": [
+              "VALIDATION_FAILED"
+            ]
+          },
+          "401": {
+            "description": "Canonical rejection; requestId is a fresh server tracking UUID, never a client operation ID.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Canonical success and ApiFailure rejection: no-store.",
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "x-error-codes": [
+              "AUTH_REQUIRED",
+              "AUTH_TOKEN_INVALID",
+              "AUTH_TOKEN_EXPIRED",
+              "AUTH_SESSION_REVOKED",
+              "AUTH_SESSION_EPOCH_STALE"
+            ]
+          },
+          "413": {
+            "description": "Gateway body exceeds 65536 bytes; empty body, no canonical requestId/no-store guarantee."
+          }
+        },
+        "parameters": [
+          {
+            "name": "username",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "User": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "userId",
+          "username",
+          "displayName"
+        ],
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        }
+      },
+      "RegisterRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "username",
+          "password",
+          "displayName"
+        ],
+        "properties": {
+          "username": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 12,
+            "maxLength": 256,
+            "writeOnly": true
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        }
+      },
+      "LoginRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "username",
+          "password",
+          "clientType",
+          "deviceId",
+          "clientVersion",
+          "protocolVersion"
+        ],
+        "properties": {
+          "username": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 12,
+            "maxLength": 256,
+            "writeOnly": true
+          },
+          "clientType": {
+            "type": "string",
+            "const": "DESKTOP"
+          },
+          "deviceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "clientVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "protocolVersion": {
+            "type": "string",
+            "const": "1"
+          }
+        }
+      },
+      "RefreshRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "refreshToken",
+          "clientType",
+          "deviceId",
+          "clientVersion",
+          "protocolVersion"
+        ],
+        "properties": {
+          "refreshToken": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192,
+            "writeOnly": true
+          },
+          "clientType": {
+            "type": "string",
+            "const": "DESKTOP"
+          },
+          "deviceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "clientVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "protocolVersion": {
+            "type": "string",
+            "const": "1"
+          }
+        }
+      },
+      "UserResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "user"
+        ],
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/User"
+          }
+        }
+      },
+      "SearchResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "users"
+        ],
+        "properties": {
+          "users": {
+            "type": "array",
+            "maxItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/User"
+            }
+          }
+        }
+      },
+      "SessionResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "session",
+          "tokens",
+          "replacedExistingSession"
+        ],
+        "properties": {
+          "session": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sessionId",
+              "userId",
+              "clientType",
+              "sessionEpoch",
+              "status"
+            ],
+            "properties": {
+              "sessionId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "userId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "clientType": {
+                "type": "string",
+                "const": "DESKTOP"
+              },
+              "sessionEpoch": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "status": {
+                "type": "string",
+                "const": "ACTIVE"
+              }
+            }
+          },
+          "tokens": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "accessToken",
+              "accessTokenExpiresInSeconds",
+              "refreshToken",
+              "refreshTokenExpiresInSeconds",
+              "refreshTokenDelivery"
+            ],
+            "properties": {
+              "accessToken": {
+                "type": "string",
+                "minLength": 1
+              },
+              "accessTokenExpiresInSeconds": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "refreshToken": {
+                "type": "string",
+                "minLength": 1
+              },
+              "refreshTokenExpiresInSeconds": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "refreshTokenDelivery": {
+                "type": "string",
+                "const": "RESPONSE_BODY_FOR_OS_SECURE_STORAGE"
+              }
+            }
+          },
+          "replacedExistingSession": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requestId",
+          "error"
+        ],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "minLength": 1
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
