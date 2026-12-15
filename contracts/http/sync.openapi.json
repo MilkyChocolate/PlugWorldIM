@@ -3,7 +3,7 @@
   "info": {
     "title": "PlugWorldIM incremental sync (candidate)",
     "version": "1.0.0",
-    "description": "Candidate contract for #14. Describes existing 1.0 wire format and new server query implementation, not a verified deployment or agreed access-loss extension. #26 Swagger integration remains pending."
+    "description": "Current sync 1.0 candidate for #14/#85. Real queries were exercised in #84 on candidate 3dce092; product history policy and access-loss scope remain pending team confirmation. Swagger integration and installed Windows client acceptance are not claimed."
   },
   "servers": [
     {
@@ -15,7 +15,7 @@
     "/v1/sync/user": {
       "post": {
         "operationId": "syncUser",
-        "description": "Authenticated account only. Stable user event prefix; no session.revoked or message events. No query parameters or extra body keys. Candidate pending runtime verification and cross-team access-loss agreement.",
+        "description": "Authenticated account only. Stable user event prefix; no session.revoked or message events. No query parameters or extra body keys. Unreadable conversation/member events, including lookahead, fail the whole page; do not advance the cursor. A persistent unreadable event can block later user events. Sync 1.0 does not signal permanent revocation or restoration.",
         "security": [
           {
             "bearerAuth": []
@@ -52,12 +52,45 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/UserPage"
+                },
+                "examples": {
+                  "memberPage": {
+                    "summary": "One member event; illustrative unsigned cursor, not reusable",
+                    "value": {
+                      "syncVersion": "1.0",
+                      "type": "sync.user.page",
+                      "requestId": "10000000-0000-4000-8000-000000000001",
+                      "events": [
+                        {
+                          "eventId": "30000000-0000-4000-8000-000000000003",
+                          "cursor": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                          "kind": "membership.changed",
+                          "subjectId": "20000000-0000-4000-8000-000000000002",
+                          "revision": 1,
+                          "userId": "40000000-0000-4000-8000-000000000004"
+                        }
+                      ],
+                      "nextCursor": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                      "hasMore": true
+                    }
+                  },
+                  "emptyInitial": {
+                    "summary": "Empty initial page preserves cursor 0",
+                    "value": {
+                      "syncVersion": "1.0",
+                      "type": "sync.user.page",
+                      "requestId": "10000000-0000-4000-8000-000000000001",
+                      "events": [],
+                      "nextCursor": "0",
+                      "hasMore": false
+                    }
+                  }
                 }
               }
             }
           },
           "400": {
-            "description": "Invalid request or cursor. Gateway can reject malformed headers with an empty body before Core.",
+            "description": "Invalid request or cursor (user sync). Gateway can reject duplicate headers with an empty body before Core.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -69,6 +102,18 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ValidationError"
+                },
+                "examples": {
+                  "invalidCursor": {
+                    "summary": "Invalid or foreign signed cursor",
+                    "value": {
+                      "requestId": "10000000-0000-4000-8000-000000000001",
+                      "error": {
+                        "code": "VALIDATION_FAILED",
+                        "message": "Sync cursor is invalid."
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -106,12 +151,24 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/VersionError"
+                },
+                "examples": {
+                  "unsupportedVersion": {
+                    "summary": "Unsupported sync version",
+                    "value": {
+                      "requestId": "10000000-0000-4000-8000-000000000001",
+                      "error": {
+                        "code": "PROTOCOL_VERSION_UNSUPPORTED",
+                        "message": "Sync version is unsupported."
+                      }
+                    }
+                  }
                 }
               }
             }
           },
           "500": {
-            "description": "Core query/storage failure: no successful page or cursor. Candidate access-loss behavior is also fail-closed here; final loss/recovery protocol pending.",
+            "description": "Core query/storage failure, including inaccessible conversation/member events or invalid persisted projection. No successful page or nextCursor. Retry from the prior committed cursor; this is not a revocation signal.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -123,12 +180,20 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/InternalFailure"
+                },
+                "examples": {
+                  "queryFailure": {
+                    "summary": "Generic Core failure; no progress",
+                    "value": {
+                      "requestId": "10000000-0000-4000-8000-000000000001"
+                    }
+                  }
                 }
               }
             }
           },
           "503": {
-            "description": "Core queries unavailable when not wired.",
+            "description": "Core queries unavailable when not wired; not a permanent revocation signal.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -150,7 +215,7 @@
     "/v1/sync/conversation": {
       "post": {
         "operationId": "syncConversation",
-        "description": "Current active membership required, even for afterSeq above head. Messages start at afterSeq+1 if below head. No query parameters or extra body keys. Candidate pending runtime verification and cross-team access-loss agreement.",
+        "description": "Current active membership required even for afterSeq above head. Messages start at afterSeq+1 if below head. Current implementation has no join-time filter: active members can read earlier history including absence periods; product policy is pending confirmation. Nonmembers/former members are denied. Ordinary 403 does not establish permanent cache revocation. No query parameters or extra body keys.",
         "security": [
           {
             "bearerAuth": []
@@ -188,12 +253,49 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ConversationPage"
+                },
+                "examples": {
+                  "firstPage": {
+                    "summary": "Original message requestId; with limit=1 and more messages",
+                    "value": {
+                      "syncVersion": "1.0",
+                      "type": "sync.conversation.page",
+                      "requestId": "10000000-0000-4000-8000-000000000001",
+                      "conversationId": "20000000-0000-4000-8000-000000000002",
+                      "messages": [
+                        {
+                          "conversationId": "20000000-0000-4000-8000-000000000002",
+                          "seq": 1,
+                          "messageId": "30000000-0000-4000-8000-000000000003",
+                          "senderId": "40000000-0000-4000-8000-000000000004",
+                          "requestId": "50000000-0000-4000-8000-000000000005",
+                          "createdAt": "2026-12-15T00:00:00Z",
+                          "content": {
+                            "kind": "TEXT",
+                            "text": "Example message"
+                          }
+                        }
+                      ],
+                      "hasMore": true
+                    }
+                  },
+                  "emptyPage": {
+                    "summary": "No messages after the submitted sequence",
+                    "value": {
+                      "syncVersion": "1.0",
+                      "type": "sync.conversation.page",
+                      "requestId": "10000000-0000-4000-8000-000000000001",
+                      "conversationId": "20000000-0000-4000-8000-000000000002",
+                      "messages": [],
+                      "hasMore": false
+                    }
+                  }
                 }
               }
             }
           },
           "400": {
-            "description": "Invalid request or cursor. Gateway can reject malformed headers with an empty body before Core.",
+            "description": "Invalid conversation sync request. Gateway can reject duplicate headers with an empty body before Core.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -242,12 +344,24 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/VersionError"
+                },
+                "examples": {
+                  "unsupportedVersion": {
+                    "summary": "Unsupported sync version",
+                    "value": {
+                      "requestId": "10000000-0000-4000-8000-000000000001",
+                      "error": {
+                        "code": "PROTOCOL_VERSION_UNSUPPORTED",
+                        "message": "Sync version is unsupported."
+                      }
+                    }
+                  }
                 }
               }
             }
           },
           "500": {
-            "description": "Core query/storage failure: no successful page or cursor. Candidate access-loss behavior is also fail-closed here; final loss/recovery protocol pending.",
+            "description": "Core query/storage failure, including an inconsistent message sequence. No successful page; retain prior committed contiguous progress.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -259,12 +373,20 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/InternalFailure"
+                },
+                "examples": {
+                  "queryFailure": {
+                    "summary": "Generic Core failure; no progress",
+                    "value": {
+                      "requestId": "10000000-0000-4000-8000-000000000001"
+                    }
+                  }
                 }
               }
             }
           },
           "503": {
-            "description": "Core queries unavailable when not wired.",
+            "description": "Core queries unavailable when not wired; not a permanent revocation signal.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -293,6 +415,18 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AuthorizationError"
+                },
+                "examples": {
+                  "notMember": {
+                    "summary": "Current membership unavailable",
+                    "value": {
+                      "requestId": "10000000-0000-4000-8000-000000000001",
+                      "error": {
+                        "code": "AUTHORIZATION_DENIED",
+                        "message": "Conversation is unavailable."
+                      }
+                    }
+                  }
                 }
               }
             }

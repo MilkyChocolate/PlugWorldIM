@@ -332,6 +332,41 @@ class SyncPostgresTest {
         assertThat(conversation(charlie,thirdToken,0,1).messages()).isEmpty();
     }
 
+    @Test void currentHistoryQueryAllowsRejoinedMemberToResumeFromLastSequence() throws Exception {
+        // Characterize current 1.0 behavior; product history policy is pending.
+        var f=fixture();
+        UUID third=auth.register("charlie","c-secure-test-password","Charlie").userId();
+        String thirdToken=token("charlie","c-secure-test-password");
+        var social=context.getBean(Social.class);
+        social.add(f.token(),f.other());
+        social.add(f.token(),third);
+        var groups=context.getBean(Groups.class);
+        UUID group=groups.create(f.token(),UUID.randomUUID(),List.of(f.other())).conversationId();
+        var member=new Fixture(third,f.user(),group,thirdToken,f.token());
+        UUID first=UUID.randomUUID(), whileAway=UUID.randomUUID();
+        messages.send(f.token(),new Messages.SendRequest(first,group,"before joining"));
+        assertThatThrownBy(()->conversation(member,thirdToken,0,1))
+                .isInstanceOf(ApiFailure.class).extracting("code").isEqualTo("AUTHORIZATION_DENIED");
+        groups.add(f.token(),group,UUID.randomUUID(),List.of(third));
+        var joined=conversation(member,thirdToken,0,1);
+        assertThat(joined.messages()).hasSize(1);
+        assertThat(row(joined.messages(),0).get("requestId")).isEqualTo(first);
+        assertThat(row(joined.messages(),0).get("seq")).isEqualTo(1L);
+        // Synthetic leave in the isolated database, not a product leave API.
+        assertThat(db.update("UPDATE conversation_members SET left_at=now(),revision=revision+1 WHERE conversation_id=? AND user_id=?",
+                group,third)).isEqualTo(1);
+        messages.send(f.token(),new Messages.SendRequest(whileAway,group,"while away"));
+        assertThatThrownBy(()->conversation(member,thirdToken,1,1))
+                .isInstanceOf(ApiFailure.class).extracting("code").isEqualTo("AUTHORIZATION_DENIED");
+        groups.add(f.token(),group,UUID.randomUUID(),List.of(third));
+        var resumed=conversation(member,thirdToken,1,1);
+        assertThat(resumed.messages()).hasSize(1);
+        assertThat(resumed.hasMore()).isFalse();
+        assertThat(row(resumed.messages(),0).get("requestId")).isEqualTo(whileAway);
+        assertThat(row(resumed.messages(),0).get("seq")).isEqualTo(2L);
+        assertThat(conversation(member,thirdToken,0,2).messages()).hasSize(2);
+    }
+
     @Test void committedMessageCanBeRecoveredByHistoryWithoutResending() throws Exception {
         var f=fixture();
         UUID request=UUID.randomUUID();
